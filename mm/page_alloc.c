@@ -3450,20 +3450,11 @@ void free_unref_page_list(struct list_head *list)
 		 * comment in free_unref_page.
 		 */
 		migratetype = get_pcppage_migratetype(page);
-		if (unlikely(migratetype > MIGRATE_RECLAIMABLE)) {
-			if (unlikely(is_migrate_isolate(migratetype))) {
-				list_del(&page->lru);
-				free_one_page(page_zone(page), page, pfn, 0,
-							migratetype, FPI_NONE);
-				continue;
-			}
-
-			/*
-			 * Non-isolated types over MIGRATE_RECLAIMABLE get added
-			 * to the MIGRATE_MOVABLE pcp list.
-			 */
-			if (migratetype == MIGRATE_HIGHATOMIC)
-				set_pcppage_migratetype(page, MIGRATE_MOVABLE);
+		if (unlikely(is_migrate_isolate(migratetype))) {
+			list_del(&page->lru);
+			free_one_page(page_zone(page), page, pfn, 0,
+						migratetype, FPI_NONE);
+			continue;
 		}
 	}
 
@@ -3496,7 +3487,14 @@ void free_unref_page_list(struct list_head *list)
 			spin_lock(&ps_ext->lock);
 		}
 
+		/*
+		 * Non-isolated types over MIGRATE_PCPTYPES get added
+		 * to the MIGRATE_MOVABLE pcp list.
+		 */
 		migratetype = get_pcppage_migratetype(page);
+		if (unlikely(migratetype >= MIGRATE_PCPTYPES))
+			migratetype = MIGRATE_MOVABLE;
+
 		trace_mm_page_free_batched(page);
 
 		/*
