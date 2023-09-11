@@ -3375,7 +3375,7 @@ void free_unref_page(struct page *page)
 {
 	unsigned long flags;
 	unsigned long pfn = page_to_pfn(page);
-	int migratetype;
+	int migratetype, pcpmigratetype;
 	bool freed_pcp = false;
 	bool skip_free_unref_page = false;
 	bool pcp_skip_cma_pages = false;
@@ -3391,11 +3391,11 @@ void free_unref_page(struct page *page)
 	/*
 	 * We only track unmovable, reclaimable, movable and cma on pcp lists.
 	 * Place ISOLATE pages on the isolated list because they are being
-	 * offlined but treat HIGHATOMIC as movable pages so we can get those
-	 * areas back if necessary. Otherwise, we may have to free
+	 * offlined but treat HIGHATOMIC and CMA as movable pages so we can
+	 * get those areas back if necessary. Otherwise, we may have to free
 	 * excessively into the page allocator
 	 */
-	migratetype = get_pcppage_migratetype(page);
+	migratetype = pcpmigratetype = get_pcppage_migratetype(page);
 	if (unlikely(migratetype > MIGRATE_RECLAIMABLE)) {
 		trace_android_vh_pcplist_add_cma_pages_bypass(migratetype,
 			&pcp_skip_cma_pages);
@@ -3405,11 +3405,11 @@ void free_unref_page(struct page *page)
 			return;
 		}
 		if (migratetype == MIGRATE_HIGHATOMIC)
-			migratetype = MIGRATE_MOVABLE;
+			pcpmigratetype = MIGRATE_MOVABLE;
 	}
 
 	local_irq_save(flags);
-	freed_pcp = free_unref_page_commit(page, migratetype, false);
+	freed_pcp = free_unref_page_commit(page, pcpmigratetype, false);
 	local_irq_restore(flags);
 
 	if (unlikely(!freed_pcp))
