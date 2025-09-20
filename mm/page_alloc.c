@@ -98,6 +98,8 @@ static inline struct per_cpu_pageset_ext *pageset_to_pageset_ext(struct per_cpu_
 	return container_of(ps, struct per_cpu_pageset_ext, pageset);
 }
 
+extern struct kcompress_t kcompress_data[MAX_NUMNODES];
+
 /* No special request */
 #define FPI_NONE		((__force fpi_t)0)
 
@@ -7371,7 +7373,7 @@ static void __meminit pgdat_init_internals(struct pglist_data *pgdat)
 	pgdat_init_kcompactd(pgdat);
 
 	init_waitqueue_head(&pgdat->kswapd_wait);
-	init_waitqueue_head(&pgdat->kcompressd_wait);
+	init_waitqueue_head(&kcompress_data[pgdat->node_id].kcompressd_wait);
 	init_waitqueue_head(&pgdat->pfmemalloc_wait);
 
 	pgdat_page_ext_init(pgdat);
