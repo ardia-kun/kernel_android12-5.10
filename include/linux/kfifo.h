@@ -36,6 +36,7 @@
  * to lock the reader.
  */
 
+#ifndef __GENKSYMS__
 #include <linux/array_size.h>
 #include <linux/spinlock.h>
 #include <linux/stddef.h>
@@ -49,6 +50,12 @@
 #include <linux/scatterlist.h>
 #endif
 struct scatterlist;
+#else
+#include <linux/kernel.h>
+#include <linux/spinlock.h>
+#include <linux/stddef.h>
+#include <linux/scatterlist.h>
+#endif
 
 struct __kfifo {
 	unsigned int	in;
