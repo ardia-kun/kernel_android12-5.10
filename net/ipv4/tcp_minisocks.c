@@ -859,7 +859,7 @@ int tcp_child_process(struct sock *parent, struct sock *child,
 	}
 
 	bh_unlock_sock(child);
-	sock_put(child);
+
 	return ret;
 }
 EXPORT_SYMBOL(tcp_child_process);
