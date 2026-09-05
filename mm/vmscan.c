@@ -3315,7 +3315,8 @@ static bool positive_ctrl_err(struct ctrl_pos *sp, struct ctrl_pos *pv)
  ******************************************************************************/
 
 /* promote pages accessed through page tables */
-static int page_update_gen(struct page *page, int gen, const vm_flags_t vm_flags)
+static int page_update_gen(struct page *page, int gen, int *type,
+			   const vm_flags_t vm_flags)
 {
 	unsigned long new_flags, old_flags;
 
@@ -3346,6 +3347,8 @@ static int page_update_gen(struct page *page, int gen, const vm_flags_t vm_flags
 		new_flags = old_flags & ~(LRU_GEN_MASK | LRU_REFS_MASK | LRU_REFS_FLAGS);
 		new_flags |= (gen + 1UL) << LRU_GEN_PGOFF;
 	} while (cmpxchg(&page->flags, old_flags, new_flags) != old_flags);
+
+	*type = !(old_flags & BIT(PG_swapbacked));
 
 	return ((old_flags & LRU_GEN_MASK) >> LRU_GEN_PGOFF) - 1;
 }
@@ -3383,9 +3386,8 @@ static int page_inc_gen(struct lruvec *lruvec, struct page *page, bool reclaimin
 }
 
 static void update_batch_size(struct lru_gen_mm_walk *walk, struct page *page,
-			      int old_gen, int new_gen)
+			      int old_gen, int new_gen, int type)
 {
-	int type = page_is_file_lru(page);
 	int zone = page_zonenum(page);
 	int delta = thp_nr_pages(page);
 
@@ -3566,6 +3568,7 @@ static bool suitable_to_scan(int total, int young)
 static bool walk_pte_range(pmd_t *pmd, unsigned long start, unsigned long end,
 			   struct mm_walk *args)
 {
+	int type;
 	int i;
 	pte_t *pte;
 	spinlock_t *ptl;
@@ -3618,9 +3621,9 @@ restart:
 		      !PageSwapCache(page)))
 			set_page_dirty(page);
 
-		old_gen = page_update_gen(page, new_gen, args->vma->vm_flags);
+		old_gen = page_update_gen(page, new_gen, &type, args->vma->vm_flags);
 		if (old_gen >= 0 && old_gen != new_gen)
-			update_batch_size(walk, page, old_gen, new_gen);
+			update_batch_size(walk, page, old_gen, new_gen, type);
 	}
 
 	if (i < PTRS_PER_PTE && get_next_vma(PMD_MASK, PAGE_SIZE, args, &start, &end))
@@ -3638,6 +3641,7 @@ restart:
 static void walk_pmd_range_locked(pud_t *pud, unsigned long next, struct vm_area_struct *vma,
 				  struct mm_walk *args, unsigned long *bitmap, unsigned long *start)
 {
+	int type;
 	int i;
 	pmd_t *pmd;
 	spinlock_t *ptl;
@@ -3698,9 +3702,9 @@ static void walk_pmd_range_locked(pud_t *pud, unsigned long next, struct vm_area
 		      !PageSwapCache(page)))
 			set_page_dirty(page);
 
-		old_gen = page_update_gen(page, new_gen, vma->vm_flags);
+		old_gen = page_update_gen(page, new_gen, &type, vma->vm_flags);
 		if (old_gen >= 0 && old_gen != new_gen)
-			update_batch_size(walk, page, old_gen, new_gen);
+			update_batch_size(walk, page, old_gen, new_gen, type);
 next:
 		i = i > MIN_LRU_BATCH ? 0 : find_next_bit(bitmap, MIN_LRU_BATCH, i) + 1;
 	} while (i <= MIN_LRU_BATCH);
@@ -4271,6 +4275,7 @@ static void lru_gen_age_node(struct pglist_data *pgdat, struct scan_control *sc)
  */
 void lru_gen_look_around(struct page_vma_mapped_walk *pvmw)
 {
+	int type;
 	int i;
 	pte_t *pte;
 	unsigned long start;
@@ -4381,12 +4386,12 @@ void lru_gen_look_around(struct page_vma_mapped_walk *pvmw)
 		if (page_memcg_rcu(page) != memcg)
 			continue;
 
-		old_gen = page_update_gen(page, new_gen, pvmw->vma->vm_flags);
+		old_gen = page_update_gen(page, new_gen, &type, pvmw->vma->vm_flags);
 		if (old_gen < 0 || old_gen == new_gen)
 			continue;
 
 		if (walk)
-			update_batch_size(walk, page, old_gen, new_gen);
+			update_batch_size(walk, page, old_gen, new_gen, type);
 		else
 			lru_gen_update_size(lruvec, page, old_gen, new_gen);
 	}
