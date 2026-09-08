@@ -2405,6 +2405,25 @@ enum scan_balance {
 };
 
 /*
+ * A reclaimer without __GFP_IO can only reclaim anon pages which are in the
+ * swapcache already. When there are next to none, a scan of the anon LRU only
+ * burns CPU time. The limit of 1/64 is for the whole system: 5.10 does not
+ * count the swapcache per memcg.
+ */
+static bool reclaimable_anon_is_low(struct scan_control *sc)
+{
+	unsigned long anon;
+
+	if (sc->gfp_mask & __GFP_IO)
+		return false;
+
+	anon = global_node_page_state(NR_INACTIVE_ANON) +
+	       global_node_page_state(NR_ACTIVE_ANON);
+
+	return total_swapcache_pages() < anon / 64;
+}
+
+/*
  * Determine how aggressively the anon and file LRU lists should be
  * scanned.  The relative value of each set of LRU lists is determined
  * by looking at the fraction of the pages scanned we did rotate back
@@ -2428,6 +2447,11 @@ static void get_scan_count(struct lruvec *lruvec, struct scan_control *sc,
 
 	/* If we have no swap space, do not bother scanning anon pages. */
 	if (!sc->may_swap || mem_cgroup_get_nr_swap_pages(memcg) <= 0) {
+		scan_balance = SCAN_FILE;
+		goto out;
+	}
+
+	if (sc->priority && reclaimable_anon_is_low(sc)) {
 		scan_balance = SCAN_FILE;
 		goto out;
 	}
