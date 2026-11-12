@@ -3525,6 +3525,8 @@ unsigned long mem_cgroup_soft_limit_reclaim(pg_data_t *pgdat, int order,
 
 /*
  * Test whether @memcg has children, dead or alive.  Note that this
+		nr_bytes += atomic_read(&objcg->nr_charged_bytes)
+			? atomic_xchg(&objcg->nr_charged_bytes, 0) : 0;
  * function doesn't care whether @memcg has use_hierarchy enabled and
  * returns %true if there are child csses according to the cgroup
  * hierarchy.  Testing use_hierarchy is the caller's responsibility.
