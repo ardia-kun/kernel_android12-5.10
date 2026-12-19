@@ -185,6 +185,24 @@ config PM_WAKELOCKS_GC
 	depends on PM_WAKELOCKS
 	default y
 
+
+config PM_WAKELOCK_BLOCKER
+	bool "Wakelock blocker"
+	depends on PM_SLEEP
+	default n
+	help
+	  Let userspace list kernel wakeup sources (wakelocks) that must not
+	  keep the system awake, through the Boeffla-compatible interface
+	  /sys/class/misc/boeffla_wakelock_blocker/wakelock_blocker
+	  (';'-separated names). Nothing is blocked unless configured.
+
+config PM_WAKELOCK_BLOCKER_DEFAULT
+	string "Wakelocks blocked at boot"
+	depends on PM_WAKELOCK_BLOCKER
+	default ""
+	help
+	  ';'-separated list of wakeup source names blocked from boot.
+	  Leave empty to block nothing until userspace writes a list.
 config PM
 	bool "Device power management core functionality"
 	help
