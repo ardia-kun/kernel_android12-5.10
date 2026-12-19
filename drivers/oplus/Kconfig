@@ -141,4 +141,80 @@ config OPLUS_CHARGER_COMPAT
 
 	  If unsure, say Y.
 
+config OPLUS_COMPAT
+	bool "Minimal compatibility nodes (touchpanel, display, oplus_chg)"
+	depends on OPLUS_FEATURE && PROC_FS && SYSFS
+	default n
+	help
+	  Provide the procfs/sysfs nodes that ColorOS and realme UI
+	  services read or write on OPLUS devices, so that ported ROMs
+	  stop failing on missing files.
+
+	  Most nodes are tunables that only store a value. Battery nodes
+	  report real data from the "battery" power supply.
+
+	  If unsure, say N.
+
+if OPLUS_COMPAT
+
+config OPLUS_COMPAT_PROJECT
+	bool "Project info (/proc/oplusVersion)"
+	depends on !OPLUS_THEIA
+	default y
+	help
+	  Create /proc/oplusVersion (with /proc/oppoVersion as a legacy
+	  link) holding prjName, pcbVersion, operatorName and friends.
+	  Values come from the options below and can be overridden on the
+	  kernel command line, e.g. oplus_compat.prj_name=22021.
+
+config OPLUS_COMPAT_PRJ_NAME
+	string "Default prjName"
+	depends on OPLUS_COMPAT_PROJECT
+	default "00000"
+	help
+	  Project ID of the OPLUS device the ROM was ported from.
+
+config OPLUS_COMPAT_PCB_VERSION
+	string "Default pcbVersion"
+	depends on OPLUS_COMPAT_PROJECT
+	default "0"
+
+config OPLUS_COMPAT_OPERATOR_NAME
+	string "Default operatorName"
+	depends on OPLUS_COMPAT_PROJECT
+	default "0"
+
+config OPLUS_COMPAT_TOUCHPANEL
+	bool "Touchpanel nodes (/proc/touchpanel)"
+	default y
+	help
+	  game_switch_enable, oplus_tp_limit_enable, oplus_tp_direction,
+	  double_tap_enable and related switches. Values are stored only.
+
+config OPLUS_COMPAT_DISPLAY
+	bool "Display nodes (/sys/kernel/oplus_display)"
+	default y
+	help
+	  hbm, seed, cabc, dimlayer and related switches. Values are
+	  stored only.
+
+config OPLUS_COMPAT_CHG
+	bool "Charger/battery nodes (/sys/class/oplus_chg)"
+	depends on POWER_SUPPLY
+	default y
+	help
+	  battery and usb devices under /sys/class/oplus_chg. Read-only
+	  battery values are taken from the "battery" power supply.
+
+config OPLUS_COMPAT_SCHED
+	bool "Scheduler tunables (/proc/sys/kernel/sched_assist_*)"
+	depends on SYSCTL && !OPLUS_SCHED_ASSIST
+	default y
+	help
+	  sched_assist_enabled, sched_assist_scene, slide_boost_enabled
+	  and input_boost_enabled. Values are stored only; the scheduler
+	  itself is not changed, to keep the GKI KMI intact.
+
+endif # OPLUS_COMPAT
+
 endmenu
