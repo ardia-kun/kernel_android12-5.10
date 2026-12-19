@@ -12,8 +12,10 @@
 #include <linux/err.h>
 #include <linux/init.h>
 #include <linux/kernel.h>
+#include <linux/kernfs.h>
 #include <linux/math64.h>
 #include <linux/power_supply.h>
+#include <linux/xattr.h>
 
 #include "oplus_compat.h"
 
@@ -144,6 +146,36 @@ static struct attribute *oc_usb_attrs[] = {
 };
 ATTRIBUTE_GROUPS(oc_usb);
 
+/*
+ * SELinux labels sysfs files by path (genfscon). /sys/devices/virtual/oplus_chg
+ * is unknown to ROM policies, so the files end up as plain "sysfs" and the
+ * ROM's charger HAL is denied. SELinux honours a security.selinux xattr on
+ * sysfs nodes, so give the files a type the HAL may read.
+ */
+static void oc_chg_seclabel(struct device *dev, const struct attribute_group **groups)
+{
+	const char *ctx = CONFIG_OPLUS_COMPAT_CHG_SECLABEL;
+	const struct attribute_group **g;
+	struct attribute **a;
+
+	if (!ctx[0] || !dev->kobj.sd)
+		return;
+
+	for (g = groups; *g; g++) {
+		for (a = (*g)->attrs; *a; a++) {
+			struct kernfs_node *kn;
+
+			kn = kernfs_find_and_get(dev->kobj.sd, (*a)->name);
+			if (!kn)
+				continue;
+			if (kernfs_xattr_set(kn, XATTR_NAME_SELINUX, ctx,
+					     strlen(ctx) + 1, 0))
+				pr_warn(OC_TAG "cannot label %s\n", (*a)->name);
+			kernfs_put(kn);
+		}
+	}
+}
+
 static int __init oc_chg_init(void)
 {
 	struct device *battery, *usb;
@@ -168,6 +200,9 @@ static int __init oc_chg_init(void)
 		ret = PTR_ERR(usb);
 		goto err_battery;
 	}
+
+	oc_chg_seclabel(battery, oc_battery_groups);
+	oc_chg_seclabel(usb, oc_usb_groups);
 
 	return 0;
 

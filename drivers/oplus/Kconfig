@@ -206,6 +206,16 @@ config OPLUS_COMPAT_CHG
 	  battery and usb devices under /sys/class/oplus_chg. Read-only
 	  battery values are taken from the "battery" power supply.
 
+config OPLUS_COMPAT_CHG_SECLABEL
+	string "SELinux label for /sys/class/oplus_chg files"
+	depends on OPLUS_COMPAT_CHG && SECURITY_SELINUX
+	default "u:object_r:sysfs_batteryinfo:s0"
+	help
+	  SELinux context set on the oplus_chg attribute files, so that
+	  charger HALs allowed to read battery info (sysfs_batteryinfo)
+	  can read them under enforcing mode. Leave empty to keep the
+	  default "sysfs" label.
+
 config OPLUS_COMPAT_SCHED
 	bool "Scheduler tunables (/proc/sys/kernel/sched_assist_*)"
 	depends on SYSCTL && !OPLUS_SCHED_ASSIST
