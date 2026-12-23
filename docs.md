@@ -6,6 +6,10 @@ Terakhir diperbarui: 23 Desember 2026.
 - **Acuan driver:** hasil pindai OTA Flyme 12.7.0.0A.
 - **Dasar:** branch `crown-main` (`15764f3c7`).
 
+> **PENTING: jangan pernah merge `driver-flyme` ke `crown-main`.**
+>
+> Branch ini khusus untuk ROM Flyme. `crown-main` dipakai rilis otomatis KernelGKI-Compiler, jadi apa pun yang masuk ke sana langsung ikut dirilis. Kalau optimasinya mau dibawa ke `crown-main`, ambil dari `optimasi-memori`, bukan dari branch ini.
+
 ## Sumber dan build
 
 | Hal | Nilai |
