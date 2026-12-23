@@ -227,4 +227,14 @@ config OPLUS_COMPAT_SCHED
 
 endif # OPLUS_COMPAT
 
+config MEIZU_COMPAT
+	bool "Flyme (Meizu) compatibility nodes"
+	depends on THERMAL && POWER_SUPPLY && OF && PROC_FS
+	help
+	  Provide the /sys/class/meizu and /proc/mz_info files that Flyme
+	  reads and that have a real source on this device: temperatures,
+	  battery health, model name and SoC name.
+
+	  If unsure, say N.
+
 endmenu
