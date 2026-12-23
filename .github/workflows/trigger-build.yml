@@ -1,0 +1,31 @@
+name: Trigger Kernel Build
+
+# Setiap ada commit baru di crown-main, jalankan Auto Build & Release di
+# KernelGKI-Compiler. Branch lain dan perubahan dokumentasi/CI tidak memicu build.
+#
+# Butuh secret COMPILER_TOKEN: fine-grained token dengan akses
+# "Actions: Read and write" hanya ke repo KernelGKI-Compiler.
+
+on:
+  push:
+    branches: [crown-main]
+    paths-ignore:
+      - ".github/**"
+      - "**.md"
+
+permissions: {}
+
+jobs:
+  trigger:
+    if: github.repository == 'ardia-kun/kernel_android12-5.10'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Jalankan Auto Build & Release
+        env:
+          GH_TOKEN: ${{ secrets.COMPILER_TOKEN }}
+        run: |
+          if [[ -z "${GH_TOKEN}" ]]; then
+            echo "::error::Secret COMPILER_TOKEN belum diset di repo ini."
+            exit 1
+          fi
+          gh workflow run auto-release.yml -R ardia-kun/KernelGKI-Compiler --ref main
