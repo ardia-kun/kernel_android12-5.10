@@ -4339,6 +4339,7 @@ int kswapd_run(int nid)
 		pr_err("Failed to start kswapd on node %d\n", nid);
 		ret = PTR_ERR(pgdat->kswapd);
 		pgdat->kswapd = NULL;
+		return ret;
 	}
 
 	ret = kfifo_alloc(&kcompress_data[nid].kcompress_fifo,
@@ -4352,7 +4353,7 @@ int kswapd_run(int nid)
 	kcompress_data[nid].kcompressd = kthread_create_on_node(kcompressd, pgdat, nid,
 			"kcompressd%d", nid);
 	if (IS_ERR(kcompress_data[nid].kcompressd)) {
-		pr_err("Failed to start kcompressd on node %d，ret=%ld\n",
+		pr_err("Failed to start kcompressd on node %d, ret=%ld\n",
 				nid, PTR_ERR(kcompress_data[nid].kcompressd));
 		kcompress_data[nid].kcompressd = NULL;
 		kfifo_free(&kcompress_data[nid].kcompress_fifo);

@@ -2975,7 +2975,7 @@ static int binder_proc_transaction(struct binder_transaction *t,
 		trace_binder_transaction_update_buffer_release(buffer);
 		binder_release_entire_buffer(proc, NULL, buffer, false);
 		binder_alloc_free_buf(&proc->alloc, buffer);
-		kfree(t_outdated);
+		kmem_cache_free(binder_transaction_pool, t_outdated);
 		binder_stats_deleted(BINDER_STAT_TRANSACTION);
 	}
 
@@ -4953,7 +4953,7 @@ retry:
 			binder_uintptr_t cookie = freeze->cookie;
 
 			binder_inner_proc_unlock(proc);
-			kfree(freeze);
+			kmem_cache_free(binder_ref_freeze_pool, freeze);
 			if (put_user(BR_CLEAR_FREEZE_NOTIFICATION_DONE, (uint32_t __user *)ptr))
 				return -EFAULT;
 			ptr += sizeof(uint32_t);
@@ -5178,7 +5178,7 @@ static void binder_release_work(struct binder_proc *proc,
 			binder_debug(BINDER_DEBUG_DEAD_TRANSACTION,
 				     "undelivered freeze notification, %016llx\n",
 				     (u64)freeze->cookie);
-			kfree(freeze);
+			kmem_cache_free(binder_ref_freeze_pool, freeze);
 		} break;
 		default:
 			pr_err("unexpected work type, %d, not freed\n",
@@ -7108,6 +7108,7 @@ static void __init binder_destroy_pools(void)
 	kmem_cache_destroy(binder_node_pool);
 	kmem_cache_destroy(binder_proc_ext_pool);
 	kmem_cache_destroy(binder_ref_death_pool);
+	kmem_cache_destroy(binder_ref_freeze_pool);
 	kmem_cache_destroy(binder_ref_pool);
 	kmem_cache_destroy(binder_thread_pool);
 	kmem_cache_destroy(binder_transaction_pool);

@@ -28,6 +28,8 @@
 #include <trace/hooks/mm.h>
 
 extern struct kcompress_t kcompress_data[MAX_NUMNODES];
+/* Serializes producers: vendor code may run more than one PF_KSWAPD thread */
+static DEFINE_SPINLOCK(kcompress_fifo_lock);
 
 static struct bio *get_swap_bio(gfp_t gfp_flags,
 				struct page *page, bio_end_io_t end_io)
@@ -210,8 +212,15 @@ static bool swap_sched_async_compress(struct page *page)
 
 	sis = page_swap_info(page);
 	if (data_race(sis->flags & SWP_SYNCHRONOUS_IO)) {
-		if (kfifo_avail(&kcompress_data[node_id].kcompress_fifo) >= sizeof(page) &&
-			kfifo_in(&kcompress_data[node_id].kcompress_fifo, &page, sizeof(page))) {
+		struct kfifo *fifo = &kcompress_data[node_id].kcompress_fifo;
+		bool queued = false;
+
+		spin_lock(&kcompress_fifo_lock);
+		if (kfifo_avail(fifo) >= sizeof(page))
+			queued = kfifo_in(fifo, &page, sizeof(page)) == sizeof(page);
+		spin_unlock(&kcompress_fifo_lock);
+
+		if (queued) {
 			wake_up_interruptible(&kcompress_data[node_id].kcompressd_wait);
 			return true;
 		}
@@ -291,7 +300,8 @@ int kcompressd(void *p)
 
 	while (!kthread_should_stop()) {
 		wait_event_interruptible(kcompress_data[node_id].kcompressd_wait,
-				!kfifo_is_empty(&kcompress_data[node_id].kcompress_fifo));
+				!kfifo_is_empty(&kcompress_data[node_id].kcompress_fifo) ||
+				kthread_should_stop());
 
 		while (!kfifo_is_empty(&kcompress_data[node_id].kcompress_fifo)) {
 			if (kfifo_out(&kcompress_data[node_id].kcompress_fifo, &page, sizeof(page))) {
