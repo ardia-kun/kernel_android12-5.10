@@ -1932,6 +1932,8 @@ static DEVICE_ATTR_RW(hybridswap_dev_life);
 static DEVICE_ATTR_RW(hybridswap_quota_day);
 static DEVICE_ATTR_RO(hybridswap_report);
 static DEVICE_ATTR_RO(hybridswap_stat_snap);
+/* Flyme reads the same statistics under this name. */
+static DEVICE_ATTR(smartswap_stat_snap, 0444, hybridswap_stat_snap_show, NULL);
 static DEVICE_ATTR_RO(hybridswap_meminfo);
 static DEVICE_ATTR_RW(hybridswap_zram_increase);
 #endif
@@ -1971,6 +1973,7 @@ static struct attribute *zram_disk_attrs[] = {
 	&dev_attr_hybridswap_report.attr,
 	&dev_attr_hybridswap_meminfo.attr,
 	&dev_attr_hybridswap_stat_snap.attr,
+	&dev_attr_smartswap_stat_snap.attr,
 	&dev_attr_hybridswap_loop_device.attr,
 	&dev_attr_hybridswap_dev_life.attr,
 	&dev_attr_hybridswap_quota_day.attr,
