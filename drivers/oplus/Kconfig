@@ -237,4 +237,15 @@ config MEIZU_COMPAT
 
 	  If unsure, say N.
 
+config MEIZU_MM_PROTECT
+	bool "Flyme mz_protect_* memory cgroups"
+	depends on MEMCG
+	help
+	  Flyme moves important apps into the memory cgroups mz_protect_all
+	  and mz_protect_filepages. Give these groups the reclaim protection
+	  that their names promise. Other systems do not create the groups
+	  and are not affected.
+
+	  If unsure, say N.
+
 endmenu

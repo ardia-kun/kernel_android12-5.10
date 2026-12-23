@@ -5479,6 +5479,36 @@ fail:
 	return ERR_PTR(error);
 }
 
+#ifdef CONFIG_MEIZU_MM_PROTECT
+/*
+ * Flyme creates /dev/memcg/mz_protect_{all,anon,filepages} and moves
+ * important apps there. mz_protect_anon needs nothing from the kernel, init
+ * sets its swappiness to 0.
+ */
+static void mz_protect_init(struct mem_cgroup *memcg)
+{
+	struct cgroup *cgrp = memcg->css.cgroup;
+	const char *name;
+
+	/* Only the groups right below the root of the v1 hierarchy. */
+	if (cgroup_subsys_on_dfl(memory_cgrp_subsys) || cgrp->level != 1)
+		return;
+
+	name = cgrp->kn->name;
+	if (!strcmp(name, "mz_protect_all"))
+		/*
+		 * Best effort: reclaimed only when other groups have nothing
+		 * left. Capped so that it cannot push out everything else.
+		 */
+		page_counter_set_low(&memcg->memory, totalram_pages() / 4);
+	else if (!strcmp(name, "mz_protect_filepages"))
+		/* Take anonymous pages first, so file pages stay longer. */
+		memcg->swappiness = 200;
+}
+#else
+static inline void mz_protect_init(struct mem_cgroup *memcg) { }
+#endif
+
 static int mem_cgroup_css_online(struct cgroup_subsys_state *css)
 {
 	struct mem_cgroup *memcg = mem_cgroup_from_css(css);
@@ -5496,6 +5526,7 @@ static int mem_cgroup_css_online(struct cgroup_subsys_state *css)
 	/* Online state pins memcg ID, memcg ID pins CSS */
 	refcount_set(&memcg->id.ref, 1);
 	css_get(css);
+	mz_protect_init(memcg);
 	trace_android_vh_mem_cgroup_css_online(css, memcg);
 	return 0;
 }
