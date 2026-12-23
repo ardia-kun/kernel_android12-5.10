@@ -925,7 +925,8 @@ static void clk_core_unprepare(struct clk_core *core)
 	if (--core->prepare_count > 0)
 		return;
 
-	WARN(core->enable_count > 0, "Unpreparing enabled %s\n", core->name);
+	WARN_ONCE(core->enable_count > 0, "Unpreparing enabled %s\n",
+		  core->name);
 
 	trace_clk_unprepare(core);
 
