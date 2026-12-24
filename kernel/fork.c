@@ -2981,6 +2981,10 @@ void __init mm_cache_init(void)
 	 * can have, taking hotplug into account (nr_cpu_ids).
 	 */
 	mm_size = sizeof(struct mm_struct) + cpumask_size();
+#ifdef CONFIG_LRU_GEN
+	/* See mm_lru_gen(). */
+	mm_size += sizeof(struct lru_gen_mm);
+#endif
 
 	mm_cachep = kmem_cache_create_usercopy("mm_struct",
 			mm_size, ARCH_MIN_MMSTRUCT_ALIGN,

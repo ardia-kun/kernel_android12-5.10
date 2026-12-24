@@ -457,6 +457,18 @@ struct lru_gen_mm_walk {
 	bool full_scan;
 };
 
+/*
+ * MGLRU state of one lruvec. It sits at the end of the structure that holds the
+ * lruvec, because prebuilt vendor modules rely on the offsets of all fields
+ * that existed before MGLRU. Use lruvec_lrugen() and lruvec_mm_state().
+ */
+struct lru_gen_node {
+	/* evictable pages divided into generations */
+	struct lru_gen_struct lrugen;
+	/* to concurrently iterate lru_gen_mm_list */
+	struct lru_gen_mm_state mm_state;
+};
+
 void lru_gen_init_lruvec(struct lruvec *lruvec);
 void lru_gen_look_around(struct page_vma_mapped_walk *pvmw);
 
@@ -502,12 +514,7 @@ struct lruvec {
 	unsigned long			refaults[ANON_AND_FILE];
 	/* Various lruvec state flags (enum lruvec_flags) */
 	unsigned long			flags;
-#ifdef CONFIG_LRU_GEN
-	/* evictable pages divided into generations */
-	struct lru_gen_struct		lrugen;
-	/* to concurrently iterate lru_gen_mm_list */
-	struct lru_gen_mm_state		mm_state;
-#endif
+	/* The MGLRU state is kept outside, see struct lru_gen_node. */
 #ifdef CONFIG_MEMCG
 	struct pglist_data *pgdat;
 #endif
@@ -1048,16 +1055,19 @@ typedef struct pglist_data {
 
 	unsigned long		flags;
 
-#ifdef CONFIG_LRU_GEN
-	/* kswap mm walk data */
-	struct lru_gen_mm_walk	mm_walk;
-#endif
-
 	ZONE_PADDING(_pad2_)
 
 	/* Per-node vmstats */
 	struct per_cpu_nodestat __percpu *per_cpu_nodestats;
 	atomic_long_t		vm_stat[NR_VM_NODE_STAT_ITEMS];
+
+#ifdef CONFIG_LRU_GEN
+	/* Keep these last: vendor modules rely on the offsets above. */
+	ZONE_PADDING(_pad3_)
+	struct lru_gen_node	lru_gen;
+	/* kswap mm walk data */
+	struct lru_gen_mm_walk	mm_walk;
+#endif
 } pg_data_t;
 
 #define KCOMPRESS_FIFO_SIZE 256

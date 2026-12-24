@@ -126,6 +126,12 @@ struct mem_cgroup_per_node {
 	bool			on_tree;
 	struct mem_cgroup	*memcg;		/* Back pointer, we cannot */
 						/* use container_of	   */
+#ifdef CONFIG_LRU_GEN
+	/* Keep these last: vendor modules rely on the offsets above. */
+	struct lru_gen_node	lru_gen;
+	/* per-memcg mm_struct list, used in the first possible node only */
+	struct lru_gen_mm_list	mm_list;
+#endif
 };
 
 struct mem_cgroup_threshold {
@@ -330,11 +336,6 @@ struct mem_cgroup {
 
 #ifdef CONFIG_TRANSPARENT_HUGEPAGE
 	struct deferred_split deferred_split_queue;
-#endif
-
-#ifdef CONFIG_LRU_GEN
-	/* per-memcg mm_struct list */
-	struct lru_gen_mm_list mm_list;
 #endif
 
 	ANDROID_OEM_DATA(1);

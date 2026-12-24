@@ -602,22 +602,6 @@ struct mm_struct {
 #ifdef CONFIG_IOMMU_SUPPORT
 		u32 pasid;
 #endif
-#ifdef CONFIG_LRU_GEN
-		struct {
-			/* this mm_struct is on lru_gen_mm_list */
-			struct list_head list;
-#ifdef CONFIG_MEMCG
-			/* points to the memcg of "owner" above */
-			struct mem_cgroup *memcg;
-#endif
-			/*
-			 * Set when switching to this mm_struct, as a hint of
-			 * whether it has been used since the last time per-node
-			 * page table walkers cleared the corresponding bits.
-			 */
-			nodemask_t nodes;
-		} lru_gen;
-#endif /* CONFIG_LRU_GEN */
 
 		ANDROID_KABI_RESERVE(1);
 	} __randomize_layout;
@@ -655,6 +639,42 @@ struct lru_gen_mm_list {
 	spinlock_t lock;
 };
 
+/*
+ * MGLRU state of an mm_struct. It is allocated behind the CPU bitmap, because
+ * prebuilt vendor modules rely on the layout of struct mm_struct.
+ */
+struct lru_gen_mm {
+	/* this mm_struct is on lru_gen_mm_list */
+	struct list_head list;
+#ifdef CONFIG_MEMCG
+	/* points to the memcg of "owner" above */
+	struct mem_cgroup *memcg;
+#endif
+	/*
+	 * Set when switching to this mm_struct, as a hint of whether it has
+	 * been used since the last time per-node page table walkers cleared
+	 * the corresponding bits.
+	 */
+	nodemask_t nodes;
+};
+
+static inline size_t lru_gen_mm_offset(void)
+{
+	return sizeof(struct mm_struct) + cpumask_size();
+}
+
+/* Only for an mm_struct from mm_cachep, not for init_mm and the like. */
+static inline struct lru_gen_mm *mm_lru_gen(struct mm_struct *mm)
+{
+	return (void *)mm + lru_gen_mm_offset();
+}
+
+static inline struct mm_struct *lru_gen_list_mm(struct list_head *list)
+{
+	return (void *)container_of(list, struct lru_gen_mm, list) -
+	       lru_gen_mm_offset();
+}
+
 void lru_gen_add_mm(struct mm_struct *mm);
 void lru_gen_del_mm(struct mm_struct *mm);
 #ifdef CONFIG_MEMCG
@@ -663,10 +683,10 @@ void lru_gen_migrate_mm(struct mm_struct *mm);
 
 static inline void lru_gen_init_mm(struct mm_struct *mm)
 {
-	INIT_LIST_HEAD(&mm->lru_gen.list);
-	nodes_clear(mm->lru_gen.nodes);
+	INIT_LIST_HEAD(&mm_lru_gen(mm)->list);
+	nodes_clear(mm_lru_gen(mm)->nodes);
 #ifdef CONFIG_MEMCG
-	mm->lru_gen.memcg = NULL;
+	mm_lru_gen(mm)->memcg = NULL;
 #endif
 }
 
@@ -677,7 +697,7 @@ static inline void lru_gen_use_mm(struct mm_struct *mm)
 	 * used since the last time it cleared the bitmap. So it might be worth
 	 * walking the page tables of this mm_struct to clear the accessed bit.
 	 */
-	nodes_setall(mm->lru_gen.nodes);
+	nodes_setall(mm_lru_gen(mm)->nodes);
 }
 
 #else /* !CONFIG_LRU_GEN */
