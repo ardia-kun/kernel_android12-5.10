@@ -3263,7 +3263,9 @@ out:
 
 static void extent_clear(struct zram *zram, int ext_id)
 {
-	int *index = NULL;
+	/* too large for the stack, and this may be called in atomic context */
+	static int index[EXTENT_MAX_OBJ_CNT];
+	static DEFINE_SPINLOCK(index_lock);
 	int cnt;
 	int k;
 	struct hybridswap_stat *stat = hybridswap_get_stat_obj();
@@ -3273,11 +3275,7 @@ static void extent_clear(struct zram *zram, int ext_id)
 		return;
 	}
 
-	index = kzalloc(sizeof(int) * EXTENT_MAX_OBJ_CNT, GFP_NOIO);
-	if (!index)
-		index = kzalloc(sizeof(int) * EXTENT_MAX_OBJ_CNT,
-				GFP_NOIO | __GFP_NOFAIL);
-
+	spin_lock(&index_lock);
 	cnt = zram_rmap_get_extent_index(zram->hs_swap, ext_id, index);
 
 	for (k = 0; k < cnt; k++) {
@@ -3291,8 +3289,7 @@ static void extent_clear(struct zram *zram, int ext_id)
 		atomic64_inc(&stat->mcgid_clear);
 		zram_slot_unlock(zram, index[k]);
 	}
-
-	kfree(index);
+	spin_unlock(&index_lock);
 }
 
 static int shrink_entry(struct zram *zram, u32 index, struct io_extent *io_ext,
