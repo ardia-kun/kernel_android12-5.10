@@ -1830,6 +1830,20 @@ void rmqueue_hook(void *data, struct zone *preferred_zone,
 		wake_all_swapd();
 }
 
+/*
+ * The hybridswapd_task of a node is not freed: the rmqueue hook and the zram
+ * write path may be about to wake up the thread.
+ */
+static void stop_swapd_threads(void)
+{
+	int nid;
+
+	for_each_node(nid) {
+		if (PGDAT_ITEM_DATA(NODE_DATA(nid)))
+			swapd_stop(nid);
+	}
+}
+
 static int create_swapd_thread(struct zram *zram)
 {
 	int nid;
@@ -1847,10 +1861,9 @@ static int create_swapd_thread(struct zram *zram)
 				goto error_out;
 			}
 
+			init_waitqueue_head(&tsk_info->swapd_wait);
 			hybridswapd_tasks[pgdat->node_id] = tsk_info;
 		}
-
-		init_waitqueue_head(&PGDAT_ITEM(pgdat, swapd_wait));
 	}
 
 	for_each_node_state(nid, N_MEMORY) {
@@ -1869,39 +1882,15 @@ static int create_swapd_thread(struct zram *zram)
 	return 0;
 
 error_out:
-	for_each_node(nid) {
-		pgdat = NODE_DATA(nid);
-
-		if (!PGDAT_ITEM_DATA(pgdat))
-			continue;
-
-		if (PGDAT_ITEM(pgdat, swapd)) {
-			kthread_stop(PGDAT_ITEM(pgdat, swapd));
-			PGDAT_ITEM(pgdat, swapd) = NULL;
-		}
-
-		kfree((void*)PGDAT_ITEM_DATA(pgdat));
-		hybridswapd_tasks[pgdat->node_id] = NULL;
-	}
+	stop_swapd_threads();
 
 	return -ENOMEM;
 }
 
 static void destroy_swapd_thread(void)
 {
-	int nid;
-	struct pglist_data *pgdat;
-
 	cpuhp_remove_state_nocalls(swapd_online);
-	for_each_node(nid) {
-		pgdat = NODE_DATA(nid);
-		if (!PGDAT_ITEM_DATA(pgdat))
-			continue;
-
-		swapd_stop(nid);
-		kfree((void*)PGDAT_ITEM_DATA(pgdat));
-		hybridswapd_tasks[pgdat->node_id] = NULL;
-	}
+	stop_swapd_threads();
 }
 
 ssize_t hybridswap_swapd_pause_store(struct device *dev,
