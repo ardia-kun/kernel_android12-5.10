@@ -9,8 +9,15 @@
  *   /sys/class/meizu/pcb_temp/{temp,pcb_temp}		board temperature
  *   /sys/class/meizu/charger/{battery,wired}/soh	battery health in percent
  *   /proc/mz_info/{model_name,soc_version}		from the device tree
+ *   /sys/class/meizu/tp/gesture_control			see below
+ *   /sys/class/meizu/main_tp/{sleep,screen_mode_node}	see below
  *
  * Temperatures use the unit of the thermal core, millidegree Celsius.
+ *
+ * The touch files only record what Flyme writes. They log it, return it as hex
+ * and wake up poll(), so that a daemon can act on it. They do not touch the
+ * panel: its driver is a prebuilt module, and the double tap gesture is
+ * switched with "1" or "0" in /sys/devices/platform/common_node/gesture.
  *
  * Nothing here is made up: a read fails when its source is missing. The
  * identity files of /proc/mz_info (imei, meid, sn, psn, net_sn, socuid,
@@ -26,11 +33,13 @@
 #include <linux/kernel.h>
 #include <linux/math64.h>
 #include <linux/moduleparam.h>
+#include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/power_supply.h>
 #include <linux/proc_fs.h>
 #include <linux/seq_file.h>
 #include <linux/string.h>
+#include <linux/uidgid.h>
 #include <linux/thermal.h>
 
 /* meizu_compat.cpu_zone= and meizu_compat.pcb_zone= pick other zones. */
@@ -147,6 +156,84 @@ static const struct attribute_group *mz_charger_groups[] = {
 	NULL,
 };
 
+/* --- touch settings, recorded for userspace --- */
+
+struct mz_record {
+	struct device_attribute attr;
+	struct mutex lock;
+	size_t len;
+	u8 data[32];
+};
+
+#define to_mz_record(x) container_of(x, struct mz_record, attr)
+
+static ssize_t mz_record_show(struct device *dev,
+			      struct device_attribute *attr, char *buf)
+{
+	struct mz_record *rec = to_mz_record(attr);
+	ssize_t ret;
+
+	mutex_lock(&rec->lock);
+	ret = sysfs_emit(buf, "%*phN\n", (int)rec->len, rec->data);
+	mutex_unlock(&rec->lock);
+
+	return ret;
+}
+
+static ssize_t mz_record_store(struct device *dev,
+			       struct device_attribute *attr,
+			       const char *buf, size_t count)
+{
+	struct mz_record *rec = to_mz_record(attr);
+	size_t len = min(count, sizeof(rec->data));
+	bool changed;
+
+	mutex_lock(&rec->lock);
+	changed = len != rec->len || memcmp(rec->data, buf, len);
+	memcpy(rec->data, buf, len);
+	rec->len = len;
+	mutex_unlock(&rec->lock);
+
+	if (changed) {
+		pr_info_ratelimited("%s/%s: %zu bytes: %*ph\n", dev_name(dev),
+				    attr->attr.name, count, (int)len, buf);
+		sysfs_notify(&dev->kobj, NULL, attr->attr.name);
+	}
+
+	return count;
+}
+
+#define MZ_RECORD(_name)						\
+	static struct mz_record mz_rec_##_name = {			\
+		.attr = __ATTR(_name, 0664, mz_record_show,		\
+			       mz_record_store),			\
+		.lock = __MUTEX_INITIALIZER(mz_rec_##_name.lock),	\
+	}
+
+MZ_RECORD(gesture_control);
+MZ_RECORD(sleep);
+MZ_RECORD(screen_mode_node);
+
+static struct attribute *mz_tp_attrs[] = {
+	&mz_rec_gesture_control.attr.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(mz_tp);
+
+static struct attribute *mz_main_tp_attrs[] = {
+	&mz_rec_sleep.attr.attr,
+	&mz_rec_screen_mode_node.attr.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(mz_main_tp);
+
+/* Meizu's init gives these files to the system user, AID_SYSTEM. */
+static void mz_get_ownership(struct device *dev, kuid_t *uid, kgid_t *gid)
+{
+	*uid = KUIDT_INIT(1000);
+	*gid = KGIDT_INIT(1000);
+}
+
 /* --- /proc/mz_info --- */
 
 static const char *mz_model;
@@ -207,6 +294,8 @@ static int __init mz_compat_init(void)
 		{ "cpu_temp", mz_cpu_groups },
 		{ "pcb_temp", mz_pcb_groups },
 		{ "charger", mz_charger_groups },
+		{ "tp", mz_tp_groups },
+		{ "main_tp", mz_main_tp_groups },
 	};
 	struct device *dev;
 	struct class *cls;
@@ -217,6 +306,7 @@ static int __init mz_compat_init(void)
 	cls = class_create(THIS_MODULE, "meizu");
 	if (IS_ERR(cls))
 		return PTR_ERR(cls);
+	cls->get_ownership = mz_get_ownership;
 
 	/* devt 0: plain sysfs devices, no /dev nodes. */
 	for (i = 0; i < ARRAY_SIZE(devs); i++) {
