@@ -5310,6 +5310,9 @@ static int alloc_mem_cgroup_per_node_info(struct mem_cgroup *memcg, int node)
 	}
 
 	lruvec_init(&pn->lruvec);
+	/* lruvec_lru_gen() needs it. */
+	pn->lruvec.pgdat = NODE_DATA(node);
+	lru_gen_init_lruvec(&pn->lruvec);
 	pn->usage_in_excess = 0;
 	pn->on_tree = false;
 	pn->memcg = memcg;
