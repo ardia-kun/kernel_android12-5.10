@@ -173,9 +173,6 @@ memcg_hybs_t *hybridswap_cache_alloc(struct mem_cgroup *memcg, bool atomic)
 	void *old;
 	gfp_t flags = GFP_KERNEL;
 
-	if (MEMCGRP_ITEM_DATA(memcg))
-		BUG();
-
 	if (atomic)
 		flags &= ~__GFP_DIRECT_RECLAIM;
 
