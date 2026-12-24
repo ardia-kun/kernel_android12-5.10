@@ -742,6 +742,7 @@ find_again:
 			css_put(&prev->css);
 		prev = memcg;
 		prev_got = false;
+		memcg = NULL;
 		goto find_again;
 	}
 
