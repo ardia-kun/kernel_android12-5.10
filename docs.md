@@ -1,6 +1,6 @@
 # Perubahan kernel untuk Advan X1: optimasi dan driver Flyme 12.7
 
-Terakhir diperbarui: 23 Desember 2026.
+Terakhir diperbarui: 24 Desember 2026.
 
 - **Target:** Advan X1, MT6789 (Helio G99), GKI android12-5.10.
 - **Acuan driver:** hasil pindai OTA Flyme 12.7.0.0A.
@@ -52,8 +52,10 @@ Sampai `47a5bf9ef` sudah boot di HP asli: `kcompressd0` berjalan, tidak ada keti
 | `65802a35e` | Alias `smartswap_stat_snap` | `drivers/block/zram/zram_drv.c` |
 | `709728022` | Node `/sys/class/meizu` dan `/proc/mz_info` | `drivers/oplus/meizu_compat.c` |
 | `6c10186e2` | Proteksi grup `mz_protect_*` | `mm/memcontrol.c` |
+| `89bc9d102` | Redam uevent `cw-bat` dan pencarian `sc854x` | `power_supply_core.c`, `i2c-core-base.c` |
+| `d0575ac0e` | Node perekam setelan sentuh | `drivers/oplus/meizu_compat.c` |
 
-Konfigurasi: `CONFIG_MEIZU_COMPAT=y` dan `CONFIG_MEIZU_MM_PROTECT=y`, sudah ada di `gki_defconfig`. Tidak ada struktur kernel yang berubah, jadi modul vendor lama tetap cocok.
+Konfigurasi: `CONFIG_ADVAN_X1_QUIRKS=y`, `CONFIG_MEIZU_COMPAT=y`, dan `CONFIG_MEIZU_MM_PROTECT=y`, sudah ada di `gki_defconfig`. Tidak ada struktur kernel yang berubah, jadi modul vendor lama tetap cocok.
 
 ## Node yang tersedia
 
@@ -64,11 +66,34 @@ Konfigurasi: `CONFIG_MEIZU_COMPAT=y` dan `CONFIG_MEIZU_MM_PROTECT=y`, sudah ada 
 | `/sys/class/meizu/charger/battery/soh`, `charger/wired/soh` | Kesehatan baterai, 0-100 | `charge_full` dibagi `charge_full_design` dari power supply `battery` |
 | `/proc/mz_info/model_name` | Nama model | device tree |
 | `/proc/mz_info/soc_version` | Nama SoC, huruf besar | device tree |
+| `/sys/class/meizu/tp/gesture_control` | Perekam tulisan Flyme, dalam heksadesimal | Flyme |
+| `/sys/class/meizu/main_tp/sleep`, `main_tp/screen_mode_node` | Perekam, sama seperti di atas | Flyme |
 | `/sys/block/zram0/smartswap_stat_snap` | Sama dengan `hybridswap_stat_snap` | HybridSwap |
 
 - Suhu memakai **miliderajat Celsius** (45000 = 45 derajat). Satuan asli Meizu belum bisa dipastikan. Kalau angka di Flyme salah 1000 kali lipat, ubah pembaginya di `mz_zone_emit()`.
 - Kalau sumbernya tidak ada, node menjawab error dan tidak mengarang angka.
 - Zona suhu bisa diganti lewat cmdline kernel: `meizu_compat.cpu_zone=` dan `meizu_compat.pcb_zone=`.
+
+## Gestur layar mati
+
+Node sentuh di atas **hanya merekam**, belum mengubah panel. Format Meizu belum diketahui dan driver `chipone-tddi` hanya ada sebagai modul jadi.
+
+- Panel hanya mendukung **ketuk dua kali**. Tulis `1` ke `/sys/devices/platform/common_node/gesture` untuk menyalakan, `0` untuk mematikan.
+- Setiap nilai baru muncul di `dmesg | grep meizu_compat`, dan `poll()` di node itu terbangun.
+- Langkah berikutnya: nyala-matikan setelan ketuk dua kali di Flyme, catat nilainya, lalu buat jembatannya di `cos17d` atau rc.
+
+## Peredam modul vendor
+
+- **`cw-bat`:** uevent hanya dikirim kalau persen, status, kesehatan, keberadaan baterai, atau suhu (1 derajat) berubah, dan paling lambat tiap 60 detik. `battery` tidak disentuh.
+- **`sc854x`:** setelah 20 kali tanpa jawaban di alamat `0x6a`, hanya satu percobaan per 30 detik yang sampai ke bus. Kalau chip pernah menjawab, pembatasan tidak berlaku, jadi varian yang memakai `sc854x` tetap aman. Modulnya masih menulis `No sc854x device found!` ke log.
+
+## MGLRU (branch terpisah `uji-mglru`)
+
+Berisi semua isi `driver-flyme` ditambah MGLRU. Seri aslinya menggeser field yang bisa dibaca modul vendor, misalnya `vm_stat` dan `nodeinfo`. Di branch ini semua data MGLRU dipindah ke ujung struktur, dan perbandingan `pahole` menunjukkan tidak ada field lama yang bergeser.
+
+Kernel bisa mencatat `disagrees about version of symbol` untuk modul vendor karena CRC-nya berubah. Di kernel ini itu hanya peringatan.
+
+Matikan tanpa ganti kernel: `echo n > /sys/kernel/mm/lru_gen/enabled`.
 
 ## Smart ZRAM
 
@@ -100,7 +125,7 @@ Hanya berlaku untuk grup tepat di bawah `/dev/memcg`. ROM lain tidak terpengaruh
 |---|---|
 | `imei1`, `imei2`, `meid`, `sn`, `psn`, `net_sn`, `socuid`, `bl_unlock` | Identitas perangkat, tidak boleh diisi nilai palsu |
 | `/dev/mz_rpmb_ctl` | Berisiko, dan bukan sesuatu yang boleh ditulis sembarangan |
-| `main_tp/*`, `tp/gesture_control` | Butuh source `chipone-tddi`, yang ada hanya modul jadi |
+| `main_tp/*` lainnya, misalnya mode game | Butuh source `chipone-tddi`, yang ada hanya modul jadi |
 | `hlos_chg_disable` | Node kosong akan membuat Flyme mengira pengisian sudah berhenti |
 | `discharge_cur`, `wired_level`, `cmd_discharging`, `ups_mode` | Arti dan satuannya belum diketahui |
 | `/proc/mz_net/wakeup_data`, `meizu_sleep_stats` | Format isinya belum diketahui |
@@ -115,6 +140,8 @@ Hanya berlaku untuk grup tepat di bawah `/dev/memcg`. ROM lain tidak terpengaruh
 | Kompilasi file yang berubah | Lolos tanpa peringatan |
 | Boot di QEMU (konfigurasi dipangkas, tanpa LTO/CFI) | Semua node muncul |
 | Proteksi `mz_protect_all` di bawah tekanan memori | Lolos: 0 MB ke swap, grup biasa 40 MB |
+| Peredam `cw-bat` dan `sc854x` (perangkat tiruan di QEMU) | Lolos |
+| MGLRU di QEMU dengan `DEBUG_VM` dan `PROVE_LOCKING` | Lolos: tidak ada data rusak, BUG, atau peringatan |
 | Angka suhu dan SOH di HP asli | **Belum diuji** |
 | Build GKI penuh (LTO dan CFI) | Berhasil |
 | Boot dan pemakaian di HP asli | **Belum diuji** |
