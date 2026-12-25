@@ -17,8 +17,12 @@
 
 #include "oplus_mem_proc.h"
 
-static int g_direct_swappiness = 60;
-static int g_swappiness = 160;
+/*
+ * Negative: not set yet. Leave the swappiness and the inactive ratio of the
+ * kernel alone until userspace asks for something else.
+ */
+static int g_direct_swappiness = -1;
+static int g_swappiness = -1;
 
 #define PARA_BUF_LEN 256
 static int g_hybridswapd_swappiness = 200;
@@ -32,16 +36,20 @@ static int g_kcompactd_pid = -1;
 
 static void zo_set_swappiness(void *data, int *swappiness)
 {
-	if (current_is_kswapd()) {
-		*swappiness = g_swappiness;
-	} else
-		*swappiness = g_direct_swappiness;
+	int val = READ_ONCE(g_direct_swappiness);
 
-	return;
+	if (current_is_kswapd())
+		val = READ_ONCE(g_swappiness);
+
+	if (val >= 0)
+		*swappiness = val;
 }
 
 static void zo_set_inactive_ratio(void *data, unsigned long *inactive_ratio, int file)
 {
+	if (READ_ONCE(g_swappiness) < 0 && READ_ONCE(g_direct_swappiness) < 0)
+		return;
+
 	if (file)
 		*inactive_ratio = min(2UL, *inactive_ratio);
 	else

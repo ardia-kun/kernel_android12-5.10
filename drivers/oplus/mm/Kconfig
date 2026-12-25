@@ -22,11 +22,11 @@ config OPLUS_FEATURE_ZRAM_OPT
 	select OPLUS_MEM_PROC
 	help
 	  This driver replaces vm.swappiness and the swappiness of the memory
-	  cgroups with two values, 160 for kswapd and 60 for direct reclaim.
-	  Both can be changed in /proc/oplus_mem/swappiness_para.
+	  cgroups with two values, one for kswapd and one for direct reclaim.
+	  Both are set in /proc/oplus_mem/swappiness_para, a value of -1 there
+	  means that the swappiness of the kernel is used.
 
-	  It is active as soon as the module is loaded, and only makes sense
-	  when the swap device is a zram.
+	  This only makes sense when the swap device is a zram.
 
 	  To compile this driver as a module, choose M here: the module
 	  will be called oplus_bsp_zram_opt.
