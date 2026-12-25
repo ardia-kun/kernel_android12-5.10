@@ -33,6 +33,14 @@ void arch_jump_label_transform_apply(void)
 	kick_all_cpus_sync();
 }
 
+/* Referenced by the weak arch_jump_label_transform_static() of the core */
+void arch_jump_label_transform(struct jump_entry *entry,
+			       enum jump_label_type type)
+{
+	arch_jump_label_transform_queue(entry, type);
+	arch_jump_label_transform_apply();
+}
+
 void arch_jump_label_transform_static(struct jump_entry *entry,
 				      enum jump_label_type type)
 {
