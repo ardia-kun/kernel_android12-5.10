@@ -3153,25 +3153,32 @@ static bool oplus_selinux_allow_dentry(struct dentry *dentry)
 	return false;
 }
 
+static bool oplus_selinux_may_allow_inode(struct inode *inode)
+{
+	unsigned long magic = inode->i_sb->s_magic;
+
+	return magic == PROC_SUPER_MAGIC || magic == SYSFS_MAGIC;
+}
+
+/*
+ * The caller must hold a reference to the inode. i_dentry shares its memory
+ * with i_rcu, and d_alias with d_rcu. Without the reference and i_lock, the
+ * walk can end up in the list of pending RCU callbacks.
+ */
 static bool oplus_selinux_allow_inode(struct inode *inode)
 {
 	struct dentry *dentry;
 	bool allowed = false;
 
-	if (!inode || !inode->i_sb)
-		return false;
-
-	if (inode->i_sb->s_magic != PROC_SUPER_MAGIC &&
-	    inode->i_sb->s_magic != SYSFS_MAGIC)
-		return false;
-
 	rcu_read_lock();
-	hlist_for_each_entry_rcu(dentry, &inode->i_dentry, d_u.d_alias) {
+	spin_lock(&inode->i_lock);
+	hlist_for_each_entry(dentry, &inode->i_dentry, d_u.d_alias) {
 		if (oplus_selinux_allow_dentry(dentry)) {
 			allowed = true;
 			break;
 		}
 	}
+	spin_unlock(&inode->i_lock);
 	rcu_read_unlock();
 	return allowed;
 }
@@ -3199,8 +3206,6 @@ static int selinux_inode_permission(struct inode *inode, int mask)
 
 	if (unlikely(IS_PRIVATE(inode)))
 		return 0;
-	if (oplus_selinux_allow_inode(inode))
-		return 0;
 
 	perms = file_mask_to_av(inode->i_mode, mask);
 
@@ -3213,6 +3218,13 @@ static int selinux_inode_permission(struct inode *inode, int mask)
 				  sid, isec->sid, isec->sclass, perms,
 				  no_block ? AVC_NONBLOCKING : 0,
 				  &avd);
+	if (unlikely(rc) && oplus_selinux_may_allow_inode(inode)) {
+		/* The inode can go away in RCU walk, retry with a reference */
+		if (no_block)
+			return -ECHILD;
+		if (oplus_selinux_allow_inode(inode))
+			return 0;
+	}
 	audited = avc_audit_required(perms, &avd, rc,
 				     from_access ? FILE__AUDIT_ACCESS : 0,
 				     &denied);
