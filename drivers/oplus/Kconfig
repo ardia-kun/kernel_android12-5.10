@@ -227,4 +227,6 @@ config OPLUS_COMPAT_SCHED
 
 endif # OPLUS_COMPAT
 
+source "drivers/oplus/mm/Kconfig"
+
 endmenu

@@ -17,3 +17,5 @@ oplus_compat-$(CONFIG_OPLUS_COMPAT_TOUCHPANEL)	+= touchpanel.o
 oplus_compat-$(CONFIG_OPLUS_COMPAT_DISPLAY)	+= display.o
 oplus_compat-$(CONFIG_OPLUS_COMPAT_CHG)		+= chg.o
 oplus_compat-$(CONFIG_OPLUS_COMPAT_SCHED)	+= sched.o
+
+obj-y						+= mm/
