@@ -3,6 +3,17 @@ if BLOCK
 
 menu "IO Schedulers"
 
+config MQ_IOSCHED_ADIOS
+	tristate "Adaptive Deadline I/O scheduler"
+	default y
+	help
+	  The Adaptive Deadline I/O Scheduler (ADIOS) is a multi-queue I/O
+	  scheduler with learning-based adaptive latency control.
+
+	  It is not the default scheduler of any device. Select it with
+	  echo adios > /sys/block/<dev>/queue/scheduler. It does not look at
+	  I/O priorities.
+
 config MQ_IOSCHED_DEADLINE
 	tristate "MQ deadline I/O scheduler"
 	default y
