@@ -2026,6 +2026,78 @@ static int i2c_check_for_quirks(struct i2c_adapter *adap, struct i2c_msg *msgs, 
 	return 0;
 }
 
+#ifdef CONFIG_ADVAN_X1_QUIRKS
+/*
+ * The vendor module sc854x_charger searches for its chip at address 0x6a about
+ * twice a second, forever, although the Advan X1 has another charger. After 20
+ * unanswered transfers in a row, let only one through every 30 seconds. An
+ * address that has answered once on a bus is never limited there, so boards
+ * that do have the chip are not affected.
+ */
+#define ABSENT_ADDR	0x6a
+#define ABSENT_LIMIT	20
+
+/* Serialized by the bus lock of each adapter. */
+static struct {
+	unsigned long next_try;
+	int fails;
+	int err;
+	bool seen;
+} absent_state[16];
+
+static inline bool i2c_absent_tracked(struct i2c_adapter *adap,
+				      struct i2c_msg *msgs)
+{
+	return unlikely(msgs[0].addr == ABSENT_ADDR) &&
+	       !(msgs[0].flags & I2C_M_TEN) &&
+	       adap->nr >= 0 && adap->nr < ARRAY_SIZE(absent_state);
+}
+
+static int i2c_absent_check(struct i2c_adapter *adap, struct i2c_msg *msgs)
+{
+	int n = adap->nr;
+
+	if (!i2c_absent_tracked(adap, msgs) || absent_state[n].seen ||
+	    absent_state[n].fails < ABSENT_LIMIT ||
+	    time_after_eq(jiffies, absent_state[n].next_try))
+		return 0;
+
+	return absent_state[n].err;
+}
+
+static void i2c_absent_update(struct i2c_adapter *adap, struct i2c_msg *msgs,
+			      int ret)
+{
+	int n = adap->nr;
+
+	if (!i2c_absent_tracked(adap, msgs) || absent_state[n].seen)
+		return;
+
+	if (ret >= 0) {
+		absent_state[n].seen = true;
+	} else if (ret == -ENXIO || ret == -EREMOTEIO) {
+		absent_state[n].err = ret;
+		absent_state[n].next_try = jiffies + 30 * HZ;
+		if (absent_state[n].fails < ABSENT_LIMIT &&
+		    ++absent_state[n].fails == ABSENT_LIMIT)
+			dev_info(&adap->dev,
+				 "nothing answers at 0x%02x, limiting transfers\n",
+				 ABSENT_ADDR);
+	}
+}
+#else
+static inline int i2c_absent_check(struct i2c_adapter *adap,
+				   struct i2c_msg *msgs)
+{
+	return 0;
+}
+
+static inline void i2c_absent_update(struct i2c_adapter *adap,
+				     struct i2c_msg *msgs, int ret)
+{
+}
+#endif
+
 /**
  * __i2c_transfer - unlocked flavor of i2c_transfer
  * @adap: Handle to I2C bus
@@ -2058,6 +2130,10 @@ int __i2c_transfer(struct i2c_adapter *adap, struct i2c_msg *msgs, int num)
 	if (adap->quirks && i2c_check_for_quirks(adap, msgs, num))
 		return -EOPNOTSUPP;
 
+	ret = i2c_absent_check(adap, msgs);
+	if (ret)
+		return ret;
+
 	/*
 	 * i2c_trace_msg_key gets enabled when tracepoint i2c_transfer gets
 	 * enabled.  This is an efficient way of keeping the for-loop from
@@ -2085,6 +2161,7 @@ int __i2c_transfer(struct i2c_adapter *adap, struct i2c_msg *msgs, int num)
 		if (time_after(jiffies, orig_jiffies + adap->timeout))
 			break;
 	}
+	i2c_absent_update(adap, msgs, ret);
 
 	if (static_branch_unlikely(&i2c_trace_msg_key)) {
 		int i;

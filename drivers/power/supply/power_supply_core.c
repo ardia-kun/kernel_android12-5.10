@@ -90,6 +90,60 @@ static int __power_supply_changed_work(struct device *dev, void *data)
 	return 0;
 }
 
+#ifdef CONFIG_ADVAN_X1_QUIRKS
+/*
+ * The cw-bat gauge of the Advan X1 reports a change about twice a second even
+ * when nothing changed, and every uevent wakes up several system services.
+ * The driver is a prebuilt vendor module, so filter here: send the uevent only
+ * when userspace would see a difference, and once a minute in any case for
+ * values that always move, such as the voltage.
+ */
+static bool power_supply_uevent_redundant(struct power_supply *psy)
+{
+	static const enum power_supply_property props[] = {
+		POWER_SUPPLY_PROP_CAPACITY,
+		POWER_SUPPLY_PROP_STATUS,
+		POWER_SUPPLY_PROP_HEALTH,
+		POWER_SUPPLY_PROP_PRESENT,
+		POWER_SUPPLY_PROP_TEMP,
+	};
+	/* There is one such gauge, and its changed_work never runs twice. */
+	static struct power_supply *last_psy;
+	static int last[ARRAY_SIZE(props)];
+	static unsigned long next_forced;
+	int now[ARRAY_SIZE(props)];
+	bool same = true;
+	int i;
+
+	if (!psy->desc->name || strcmp(psy->desc->name, "cw-bat"))
+		return false;
+
+	for (i = 0; i < ARRAY_SIZE(props); i++) {
+		union power_supply_propval val = {};
+		int ret = power_supply_get_property(psy, props[i], &val);
+
+		now[i] = ret ? ret : val.intval;
+		/* Tenths of a degree: ignore steps below one degree. */
+		if (props[i] == POWER_SUPPLY_PROP_TEMP ?
+		    abs(now[i] - last[i]) >= 10 : now[i] != last[i])
+			same = false;
+	}
+
+	if (same && psy == last_psy && time_before(jiffies, next_forced))
+		return true;
+
+	last_psy = psy;
+	memcpy(last, now, sizeof(last));
+	next_forced = jiffies + 60 * HZ;
+	return false;
+}
+#else
+static inline bool power_supply_uevent_redundant(struct power_supply *psy)
+{
+	return false;
+}
+#endif
+
 static void power_supply_changed_work(struct work_struct *work)
 {
 	unsigned long flags;
@@ -114,7 +168,8 @@ static void power_supply_changed_work(struct work_struct *work)
 		power_supply_update_leds(psy);
 		atomic_notifier_call_chain(&power_supply_notifier,
 				PSY_EVENT_PROP_CHANGED, psy);
-		kobject_uevent(&psy->dev.kobj, KOBJ_CHANGE);
+		if (!power_supply_uevent_redundant(psy))
+			kobject_uevent(&psy->dev.kobj, KOBJ_CHANGE);
 		spin_lock_irqsave(&psy->changed_lock, flags);
 	}
 
