@@ -1062,7 +1062,7 @@ typedef struct pglist_data {
 	struct per_cpu_nodestat __percpu *per_cpu_nodestats;
 	atomic_long_t		vm_stat[NR_VM_NODE_STAT_ITEMS];
 
-#ifdef CONFIG_LRU_GEN
+#if defined(CONFIG_LRU_GEN) && !defined(__GENKSYMS__)
 	/* Keep these last: vendor modules rely on the offsets above. */
 	ZONE_PADDING(_pad3_)
 	struct lru_gen_node	lru_gen;

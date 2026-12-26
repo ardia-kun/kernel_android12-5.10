@@ -3,7 +3,9 @@
 #define _LINUX_MM_TYPES_H
 
 #include <linux/mm_types_task.h>
+#ifndef __GENKSYMS__
 #include <linux/sched.h>
+#endif
 
 #include <linux/auxvec.h>
 #include <linux/list.h>
@@ -16,8 +18,10 @@
 #include <linux/page-flags-layout.h>
 #include <linux/workqueue.h>
 #include <linux/seqlock.h>
+#ifndef __GENKSYMS__
 #include <linux/nodemask.h>
 #include <linux/mmdebug.h>
+#endif
 #include <linux/android_kabi.h>
 
 #include <asm/mmu.h>

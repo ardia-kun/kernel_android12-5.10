@@ -126,7 +126,7 @@ struct mem_cgroup_per_node {
 	bool			on_tree;
 	struct mem_cgroup	*memcg;		/* Back pointer, we cannot */
 						/* use container_of	   */
-#ifdef CONFIG_LRU_GEN
+#if defined(CONFIG_LRU_GEN) && !defined(__GENKSYMS__)
 	/* Keep these last: vendor modules rely on the offsets above. */
 	struct lru_gen_node	lru_gen;
 	/* per-memcg mm_struct list, used in the first possible node only */
