@@ -379,7 +379,8 @@ enum {
  *
  * Normally anon and file min_seq are in sync. But if swapping is constrained,
  * e.g., out of swap space, file min_seq is allowed to advance and leave anon
- * min_seq behind.
+ * min_seq behind. The other way around, reclaim that is limited to anon pages
+ * can leave file min_seq behind.
  *
  * The number of pages in each generation is eventually consistent and therefore
  * can be transiently negative when reset_batch_size() is pending.

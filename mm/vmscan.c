@@ -2845,14 +2845,37 @@ static struct lruvec *get_lruvec(struct mem_cgroup *memcg, int nid)
 	return pgdat ? &pgdat->__lruvec : NULL;
 }
 
+/* swappiness above the valid range: never fall back to file pages */
+#define LRU_GEN_ANON_ONLY	201
+
 static int get_swappiness(struct lruvec *lruvec, struct scan_control *sc)
 {
 	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
+	enum scan_balance scan_balance = SCAN_FRACT;
+	int swappiness;
 
 	if (mem_cgroup_get_nr_swap_pages(memcg) <= 0)
 		return 0;
 
-	return mem_cgroup_swappiness(memcg);
+	/* anon pages can't be swapped out without __GFP_IO */
+	if (sc->priority && reclaimable_anon_is_low(sc))
+		return 0;
+
+	/*
+	 * Same hooks as in get_scan_count(). They let a caller which shrinks
+	 * a single type only, e.g., a dedicated swap thread, say so, and stop
+	 * swapping when the backing storage is full.
+	 */
+	swappiness = mem_cgroup_swappiness(memcg);
+	trace_android_vh_tune_swappiness(&swappiness);
+	trace_android_vh_tune_scan_type((char *)(&scan_balance));
+
+	if (scan_balance == SCAN_FILE)
+		return 0;
+	if (scan_balance == SCAN_ANON)
+		return LRU_GEN_ANON_ONLY;
+
+	return clamp(swappiness, 0, 200);
 }
 
 static int get_nr_gens(struct lruvec *lruvec, int type)
@@ -2860,12 +2883,30 @@ static int get_nr_gens(struct lruvec *lruvec, int type)
 	return lruvec_lrugen(lruvec)->max_seq - lruvec_lrugen(lruvec)->min_seq[type] + 1;
 }
 
+/* the oldest generation that may be evicted from, considering swappiness */
+static unsigned long evictable_min_seq(unsigned long *min_seq, int swappiness)
+{
+	if (!swappiness)
+		return min_seq[LRU_GEN_FILE];
+	if (swappiness == LRU_GEN_ANON_ONLY)
+		return min_seq[LRU_GEN_ANON];
+
+	return min(min_seq[LRU_GEN_ANON], min_seq[LRU_GEN_FILE]);
+}
+
 static bool __maybe_unused seq_is_valid(struct lruvec *lruvec)
 {
 	/* see the comment on lru_gen_struct */
-	return get_nr_gens(lruvec, LRU_GEN_FILE) >= MIN_NR_GENS &&
-	       get_nr_gens(lruvec, LRU_GEN_FILE) <= get_nr_gens(lruvec, LRU_GEN_ANON) &&
-	       get_nr_gens(lruvec, LRU_GEN_ANON) <= MAX_NR_GENS;
+	int type;
+
+	for (type = 0; type < ANON_AND_FILE; type++) {
+		int n = get_nr_gens(lruvec, type);
+
+		if (n < MIN_NR_GENS || n > MAX_NR_GENS)
+			return false;
+	}
+
+	return true;
 }
 
 /******************************************************************************
@@ -3963,7 +4004,7 @@ done:
 	return true;
 }
 
-static bool try_to_inc_min_seq(struct lruvec *lruvec, bool can_swap)
+static bool try_to_inc_min_seq(struct lruvec *lruvec, int swappiness)
 {
 	int gen, type, zone;
 	bool success = false;
@@ -3973,7 +4014,7 @@ static bool try_to_inc_min_seq(struct lruvec *lruvec, bool can_swap)
 	VM_WARN_ON_ONCE(!seq_is_valid(lruvec));
 
 	/* find the oldest populated generation */
-	for (type = !can_swap; type < ANON_AND_FILE; type++) {
+	for (type = !swappiness; type < ANON_AND_FILE; type++) {
 		while (min_seq[type] + MIN_NR_GENS <= lrugen->max_seq) {
 			gen = lru_gen_from_seq(min_seq[type]);
 
@@ -3988,13 +4029,21 @@ next:
 		;
 	}
 
-	/* see the comment on lru_gen_struct */
-	if (can_swap) {
-		min_seq[LRU_GEN_ANON] = min(min_seq[LRU_GEN_ANON], min_seq[LRU_GEN_FILE]);
-		min_seq[LRU_GEN_FILE] = max(min_seq[LRU_GEN_ANON], lrugen->min_seq[LRU_GEN_FILE]);
+	/*
+	 * See the comment on lru_gen_struct. Anon-only reclaim leaves the file
+	 * type alone, so either type can be ahead of the other one. Neither
+	 * must go back, nor pass a generation that still has pages.
+	 */
+	if (swappiness == LRU_GEN_ANON_ONLY) {
+		min_seq[LRU_GEN_FILE] = lrugen->min_seq[LRU_GEN_FILE];
+	} else if (swappiness) {
+		unsigned long seq = min(min_seq[LRU_GEN_ANON], min_seq[LRU_GEN_FILE]);
+
+		min_seq[LRU_GEN_ANON] = max(seq, lrugen->min_seq[LRU_GEN_ANON]);
+		min_seq[LRU_GEN_FILE] = max(seq, lrugen->min_seq[LRU_GEN_FILE]);
 	}
 
-	for (type = !can_swap; type < ANON_AND_FILE; type++) {
+	for (type = !swappiness; type < ANON_AND_FILE; type++) {
 		if (min_seq[type] == lrugen->min_seq[type])
 			continue;
 
@@ -4021,8 +4070,11 @@ restart:
 		if (get_nr_gens(lruvec, type) != MAX_NR_GENS)
 			continue;
 
-		VM_WARN_ON_ONCE(!full_scan && (type == LRU_GEN_FILE || can_swap));
-
+		/*
+		 * Happens if this was requested through debugfs, or if reclaim
+		 * has been limited to the other type for a while. The pages of
+		 * the oldest generation move on to the next one.
+		 */
 		if (inc_min_seq(lruvec, type, can_swap))
 			continue;
 
@@ -4115,16 +4167,17 @@ done:
 }
 
 static bool should_run_aging(struct lruvec *lruvec, unsigned long max_seq, unsigned long *min_seq,
-			     struct scan_control *sc, bool can_swap, unsigned long *nr_to_scan)
+			     struct scan_control *sc, int swappiness, unsigned long *nr_to_scan)
 {
 	int gen, type, zone;
+	int nr_types = swappiness == LRU_GEN_ANON_ONLY ? 1 : ANON_AND_FILE;
 	unsigned long old = 0;
 	unsigned long young = 0;
 	unsigned long total = 0;
 	struct lru_gen_struct *lrugen = lruvec_lrugen(lruvec);
 	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
 
-	for (type = !can_swap; type < ANON_AND_FILE; type++) {
+	for (type = !swappiness; type < nr_types; type++) {
 		unsigned long seq;
 
 		for (seq = min_seq[type]; seq <= max_seq; seq++) {
@@ -4152,9 +4205,9 @@ static bool should_run_aging(struct lruvec *lruvec, unsigned long max_seq, unsig
 	 * stalls when the number of generations reaches MIN_NR_GENS. Hence, the
 	 * ideal number of generations is MIN_NR_GENS+1.
 	 */
-	if (min_seq[!can_swap] + MIN_NR_GENS > max_seq)
+	if (evictable_min_seq(min_seq, swappiness) + MIN_NR_GENS > max_seq)
 		return true;
-	if (min_seq[!can_swap] + MIN_NR_GENS < max_seq)
+	if (evictable_min_seq(min_seq, swappiness) + MIN_NR_GENS < max_seq)
 		return false;
 
 	/*
@@ -4662,6 +4715,8 @@ static int isolate_pages(struct lruvec *lruvec, struct scan_control *sc, int swa
 	 */
 	if (!swappiness)
 		type = LRU_GEN_FILE;
+	else if (swappiness == LRU_GEN_ANON_ONLY)
+		type = LRU_GEN_ANON;
 	else if (min_seq[LRU_GEN_ANON] < min_seq[LRU_GEN_FILE])
 		type = LRU_GEN_ANON;
 	else if (swappiness == 1)
@@ -4676,7 +4731,7 @@ static int isolate_pages(struct lruvec *lruvec, struct scan_control *sc, int swa
 			tier = get_tier_idx(lruvec, type);
 
 		scanned = scan_pages(lruvec, sc, type, tier, list);
-		if (scanned)
+		if (scanned || swappiness == LRU_GEN_ANON_ONLY)
 			break;
 
 		type = !type;
@@ -4711,7 +4766,8 @@ static int evict_pages(struct lruvec *lruvec, struct scan_control *sc, int swapp
 
 	scanned += try_to_inc_min_seq(lruvec, swappiness);
 
-	if (get_nr_gens(lruvec, !swappiness) == MIN_NR_GENS)
+	if (evictable_min_seq(lruvec_lrugen(lruvec)->min_seq, swappiness) + MIN_NR_GENS >
+	    lruvec_lrugen(lruvec)->max_seq)
 		scanned = 0;
 
 	spin_unlock_irq(&pgdat->lru_lock);
@@ -4791,7 +4847,7 @@ retry:
  *    reclaim.
  */
 static unsigned long get_nr_to_scan(struct lruvec *lruvec, struct scan_control *sc,
-				    bool can_swap, bool *need_aging)
+				    int swappiness, bool *need_aging)
 {
 	unsigned long nr_to_scan;
 	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
@@ -4802,7 +4858,7 @@ static unsigned long get_nr_to_scan(struct lruvec *lruvec, struct scan_control *
 	    (mem_cgroup_below_low(memcg) && !sc->memcg_low_reclaim))
 		return 0;
 
-	*need_aging = should_run_aging(lruvec, max_seq, min_seq, sc, can_swap, &nr_to_scan);
+	*need_aging = should_run_aging(lruvec, max_seq, min_seq, sc, swappiness, &nr_to_scan);
 	if (!*need_aging)
 		return nr_to_scan;
 
@@ -4814,10 +4870,11 @@ static unsigned long get_nr_to_scan(struct lruvec *lruvec, struct scan_control *
 	if (current_is_kswapd())
 		return 0;
 
-	if (try_to_inc_max_seq(lruvec, max_seq, sc, can_swap, false))
+	if (try_to_inc_max_seq(lruvec, max_seq, sc, swappiness, false))
 		return nr_to_scan;
 done:
-	return min_seq[!can_swap] + MIN_NR_GENS <= max_seq ? nr_to_scan : 0;
+	return evictable_min_seq(min_seq, swappiness) + MIN_NR_GENS <= max_seq ?
+	       nr_to_scan : 0;
 }
 
 static bool should_abort_scan(struct lruvec *lruvec, unsigned long seq,
@@ -5365,7 +5422,7 @@ static int run_eviction(struct lruvec *lruvec, unsigned long seq, struct scan_co
 	while (!signal_pending(current)) {
 		DEFINE_MIN_SEQ(lruvec);
 
-		if (seq < min_seq[!swappiness])
+		if (seq < evictable_min_seq(min_seq, swappiness))
 			return 0;
 
 		if (sc->nr_reclaimed >= nr_to_reclaim)
