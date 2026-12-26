@@ -152,8 +152,15 @@ struct sched_domain {
 
 	unsigned int span_weight;
 
-	ANDROID_KABI_RESERVE(1);
-	ANDROID_KABI_RESERVE(2);
+	/* newidle balance success tracking */
+	ANDROID_KABI_USE(1, struct {
+		unsigned int newidle_call;
+		unsigned int newidle_success;
+		});
+	ANDROID_KABI_USE(2, struct {
+		unsigned int newidle_ratio;
+		unsigned int newidle_stamp;	/* sched_clock() >> 22 */
+		});
 
 	/*
 	 * Span of all CPUs in this domain.

@@ -10537,8 +10537,41 @@ void update_max_interval(void)
 	max_load_balance_interval = HZ*num_active_cpus()/10;
 }
 
-static inline bool update_newidle_cost(struct sched_domain *sd, u64 cost)
+static inline void update_newidle_stats(struct sched_domain *sd, unsigned int success)
 {
+	sd->newidle_call++;
+	sd->newidle_success += success;
+
+	if (sd->newidle_call >= 1024) {
+		unsigned int now = sched_clock() >> 22;
+		int delta = now - sd->newidle_stamp;
+
+		sd->newidle_stamp = now;
+		/*
+		 * Low rate newidle balancing is cheap, keep doing it even if
+		 * it rarely succeeds:
+		 *
+		 * ratio  delta   freq
+		 *
+		 * 1024 -  4  s -  128 Hz
+		 *  512 -  2  s -  256 Hz
+		 *  256 -  1  s -  512 Hz
+		 *  128 - .5  s - 1024 Hz
+		 *   64 - .25 s - 2048 Hz
+		 */
+		sd->newidle_ratio = min_t(u64, 1024,
+				(u64)max(delta, 0) + sd->newidle_success);
+		sd->newidle_call /= 2;
+		sd->newidle_success /= 2;
+	}
+}
+
+static inline bool
+update_newidle_cost(struct sched_domain *sd, u64 cost, unsigned int success)
+{
+	if (cost)
+		update_newidle_stats(sd, success);
+
 	if (cost > sd->max_newidle_lb_cost) {
 		/*
 		 * Track max cost of a domain to make sure to not delay the
@@ -10590,7 +10623,7 @@ static void rebalance_domains(struct rq *rq, enum cpu_idle_type idle)
 		 * Decay the newidle max times here because this is a regular
 		 * visit to all the domains.
 		 */
-		need_decay = update_newidle_cost(sd, 0);
+		need_decay = update_newidle_cost(sd, 0, 0);
 		max_cost += sd->max_newidle_lb_cost;
 
 		/*
@@ -11224,6 +11257,23 @@ static int sched_balance_newidle(struct rq *this_rq, struct rq_flags *rf)
 		}
 
 		if (sd->flags & SD_BALANCE_NEWIDLE) {
+			unsigned int weight = 1;
+
+			if (sd->newidle_ratio < 1024) {
+				/*
+				 * Throw a 1k sided dice; and only run
+				 * newidle_balance according to the success
+				 * rate.
+				 */
+				u32 d1k = sched_rng() % 1024;
+
+				weight = 1 + sd->newidle_ratio;
+				if (d1k > weight) {
+					update_newidle_stats(sd, 0);
+					continue;
+				}
+				weight = (1024 + weight/2) / weight;
+			}
 
 			pulled_task = load_balance(this_cpu, this_rq,
 						   sd, CPU_NEWLY_IDLE,
@@ -11231,7 +11281,7 @@ static int sched_balance_newidle(struct rq *this_rq, struct rq_flags *rf)
 
 			t1 = sched_clock_cpu(this_cpu);
 			domain_cost = t1 - t0;
-			update_newidle_cost(sd, domain_cost);
+			update_newidle_cost(sd, domain_cost, weight * !!pulled_task);
 
 			curr_cost += domain_cost;
 			t0 = t1;
