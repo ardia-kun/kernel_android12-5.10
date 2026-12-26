@@ -19,6 +19,9 @@
  *
  *  Adaptive scheduling granularity, math enhancements by Peter Zijlstra
  *  Copyright (C) 2007 Red Hat, Inc., Peter Zijlstra
+ *
+ *  Burst-Oriented Response Enhancer (BORE) CPU Scheduler
+ *  Copyright (C) 2021-2023 Masahito Suzuki <firelzrd@gmail.com>
  */
 #include "sched.h"
 
@@ -89,6 +92,150 @@ unsigned int sysctl_sched_wakeup_granularity			= 500000UL;
 static unsigned int normalized_sysctl_sched_wakeup_granularity	= 500000UL;
 
 const_debug unsigned int sysctl_sched_migration_cost	= 0UL;
+
+#ifdef CONFIG_SCHED_BORE
+/*
+ * BORE ranks the tasks of one runqueue against each other by the CPU time
+ * they have used since they last slept. It only scales the vruntime of
+ * tasks: CPU selection, load tracking and utilization clamping, which is
+ * what vendor scheduler modules hook into, never see any of it.
+ */
+unsigned int __read_mostly sched_bore                  = 1;
+unsigned int __read_mostly sched_burst_exempt_boosted  = 1;
+unsigned int __read_mostly sched_burst_cache_lifetime  = 60000000;
+unsigned int __read_mostly sched_burst_penalty_offset  = 22;
+unsigned int __read_mostly sched_burst_penalty_scale   = 1366;
+unsigned int __read_mostly sched_burst_smoothness_up   = 1;
+unsigned int __read_mostly sched_burst_smoothness_down = 0;
+
+/* A full penalty equals nice 19, no penalty leaves CFS as it is */
+#define MAX_BURST_PENALTY	((20U << 8) - 1)
+/* Threads looked at when estimating the penalty of a new thread */
+#define BURST_CACHE_SCAN_LIMIT	63
+
+static inline u32 log2plus1_u64_u32f8(u64 v)
+{
+	int msb = fls64(v);
+	int excess_bits = msb - 9;
+	u8 fractional = excess_bits >= 0 ? v >> excess_bits : v << -excess_bits;
+
+	return msb << 8 | fractional;
+}
+
+static inline u32 calc_burst_penalty(u64 burst_time)
+{
+	u32 greed = log2plus1_u64_u32f8(burst_time);
+	u32 tolerance = READ_ONCE(sched_burst_penalty_offset) << 8;
+
+	if (greed <= tolerance)
+		return 0;
+
+	return min_t(u32, MAX_BURST_PENALTY,
+		     (greed - tolerance) * READ_ONCE(sched_burst_penalty_scale) >> 10);
+}
+
+/*
+ * A task somebody explicitly asked to boost with a minimum utilization
+ * clamp (frame boosting does that to render threads) is important even if
+ * its bursts are long.
+ */
+static inline bool burst_exempt(struct task_struct *p)
+{
+#ifdef CONFIG_UCLAMP_TASK
+	return READ_ONCE(sched_burst_exempt_boosted) &&
+	       p->uclamp_req[UCLAMP_MIN].user_defined &&
+	       p->uclamp_req[UCLAMP_MIN].value;
+#else
+	return false;
+#endif
+}
+
+static inline void update_burst_penalty(struct sched_entity *se, u64 delta_exec)
+{
+	se->burst_time += delta_exec;
+	se->curr_burst_penalty = calc_burst_penalty(se->burst_time);
+	se->burst_penalty = max(se->prev_burst_penalty, se->curr_burst_penalty);
+}
+
+static inline u64 penalty_scale(u64 delta, struct sched_entity *se)
+{
+	u32 score = se->burst_penalty >> 8;
+
+	/* Group entities never carry a penalty */
+	if (likely(!score) || !READ_ONCE(sched_bore))
+		return delta;
+
+	if (burst_exempt(container_of(se, struct task_struct, se)))
+		return delta;
+
+	return mul_u64_u32_shr(delta, sched_prio_to_wmult[20 + score], 22);
+}
+
+static inline u16 binary_smooth(u16 new, u16 old)
+{
+	if (new >= old)
+		return old + ((new - old) >> READ_ONCE(sched_burst_smoothness_up));
+
+	return old - ((old - new) >> READ_ONCE(sched_burst_smoothness_down));
+}
+
+/* The task sleeps or yields: its burst is over */
+static void restart_burst(struct sched_entity *se)
+{
+	se->burst_penalty = se->prev_burst_penalty =
+		binary_smooth(se->curr_burst_penalty, se->prev_burst_penalty);
+	se->curr_burst_penalty = 0;
+	se->burst_time = 0;
+}
+
+void sched_fork_bore(struct task_struct *p)
+{
+	p->group_burst_cache = 0;
+	p->group_burst_last_cached = 0;
+	p->se.burst_time = 0;
+	p->se.prev_burst_penalty = 0;
+	p->se.curr_burst_penalty = 0;
+	p->se.burst_penalty = 0;
+}
+
+/*
+ * A new thread starts with the average penalty of its thread group, so that
+ * a hog cannot shake its penalty off by spawning threads. A new process
+ * starts without one: on Android they are all forked from zygote, whose
+ * other children say nothing about the app being launched.
+ */
+void sched_post_fork_bore(struct task_struct *p)
+{
+	struct task_struct *leader = p->group_leader, *t;
+	u64 now = ktime_get_ns();
+	u32 cnt = 0, sum = 0;
+
+	if (p == leader || !READ_ONCE(sched_bore))
+		return;
+
+	if (now - READ_ONCE(leader->group_burst_last_cached) >
+	    READ_ONCE(sched_burst_cache_lifetime)) {
+		rcu_read_lock();
+		for_each_thread(leader, t) {
+			if (t == p)
+				continue;
+			sum += READ_ONCE(t->se.burst_penalty);
+			if (++cnt >= BURST_CACHE_SCAN_LIMIT)
+				break;
+		}
+		rcu_read_unlock();
+		WRITE_ONCE(leader->group_burst_cache, cnt ? sum / cnt : 0);
+		WRITE_ONCE(leader->group_burst_last_cached, now);
+	}
+
+	p->se.prev_burst_penalty = READ_ONCE(leader->group_burst_cache);
+	p->se.burst_penalty = p->se.prev_burst_penalty;
+}
+#else
+static inline void update_burst_penalty(struct sched_entity *se, u64 delta_exec) { }
+static inline u64 penalty_scale(u64 delta, struct sched_entity *se) { return delta; }
+static inline void restart_burst(struct sched_entity *se) { }
+#endif /* CONFIG_SCHED_BORE */
 
 int sched_thermal_decay_shift;
 static int __init setup_sched_thermal_decay_shift(char *str)
@@ -691,7 +838,7 @@ static inline u64 calc_delta_fair(u64 delta, struct sched_entity *se)
 	if (unlikely(se->load.weight != NICE_0_LOAD))
 		delta = __calc_delta(delta, NICE_0_LOAD, &se->load);
 
-	return delta;
+	return penalty_scale(delta, se);
 }
 
 /*
@@ -890,6 +1037,9 @@ static void update_curr(struct cfs_rq *cfs_rq)
 
 	curr->sum_exec_runtime += delta_exec;
 	schedstat_add(cfs_rq->exec_clock, delta_exec);
+
+	if (entity_is_task(curr))
+		update_burst_penalty(curr, delta_exec);
 
 	curr->vruntime += calc_delta_fair(delta_exec, curr);
 	update_min_vruntime(cfs_rq);
@@ -6002,6 +6152,9 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 		rq->next_balance = jiffies;
 
 dequeue_throttle:
+	/* After dequeue_entity() has charged the last stretch of runtime */
+	if (task_sleep)
+		restart_burst(&p->se);
 	util_est_update(&rq->cfs, p, task_sleep);
 	hrtick_update(rq);
 }
@@ -7647,8 +7800,10 @@ static void yield_task_fair(struct rq *rq)
 	/*
 	 * Are we the only task in the tree?
 	 */
-	if (unlikely(rq->nr_running == 1))
+	if (unlikely(rq->nr_running == 1)) {
+		restart_burst(se);
 		return;
+	}
 
 	clear_buddies(cfs_rq, se);
 
@@ -7658,6 +7813,7 @@ static void yield_task_fair(struct rq *rq)
 		 * Update run-time statistics of the 'current'.
 		 */
 		update_curr(cfs_rq);
+		restart_burst(se);
 		/*
 		 * Tell update_rq_clock() that we've just updated,
 		 * so we don't do microscopic update in schedule()

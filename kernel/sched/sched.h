@@ -1795,6 +1795,14 @@ static inline int task_on_rq_migrating(struct task_struct *p)
 extern const int		sched_prio_to_weight[40];
 extern const u32		sched_prio_to_wmult[40];
 
+#ifdef CONFIG_SCHED_BORE
+extern void sched_fork_bore(struct task_struct *p);
+extern void sched_post_fork_bore(struct task_struct *p);
+#else
+static inline void sched_fork_bore(struct task_struct *p) { }
+static inline void sched_post_fork_bore(struct task_struct *p) { }
+#endif
+
 /*
  * {de,en}queue flags:
  *

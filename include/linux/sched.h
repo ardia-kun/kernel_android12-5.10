@@ -497,8 +497,19 @@ struct sched_entity {
 	struct sched_avg		avg;
 #endif
 
+#ifdef CONFIG_SCHED_BORE
+	/* CPU time consumed since the task last slept or yielded, in ns */
+	ANDROID_KABI_USE(1, u64 burst_time);
+	/* 8.8 fixed point, the integer part is the burst score */
+	ANDROID_KABI_USE(2, struct {
+		u16	prev_burst_penalty;
+		u16	curr_burst_penalty;
+		u16	burst_penalty;
+		});
+#else
 	ANDROID_KABI_RESERVE(1);
 	ANDROID_KABI_RESERVE(2);
+#endif
 	ANDROID_KABI_RESERVE(3);
 	ANDROID_KABI_RESERVE(4);
 };
@@ -1394,8 +1405,14 @@ struct task_struct {
 		unsigned	user_dumpable:1;
 		});
 
+#ifdef CONFIG_SCHED_BORE
+	/* Average burst penalty of the thread group, cached in its leader */
+	ANDROID_KABI_USE(3, u64 group_burst_last_cached);
+	ANDROID_KABI_USE(4, u16 group_burst_cache);
+#else
 	ANDROID_KABI_RESERVE(3);
 	ANDROID_KABI_RESERVE(4);
+#endif
 	ANDROID_KABI_RESERVE(5);
 	ANDROID_KABI_RESERVE(6);
 	ANDROID_KABI_RESERVE(7);

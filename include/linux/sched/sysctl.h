@@ -105,4 +105,14 @@ int sched_energy_aware_handler(struct ctl_table *table, int write,
 		void *buffer, size_t *lenp, loff_t *ppos);
 #endif
 
+#ifdef CONFIG_SCHED_BORE
+extern unsigned int sched_bore;
+extern unsigned int sched_burst_exempt_boosted;
+extern unsigned int sched_burst_cache_lifetime;
+extern unsigned int sched_burst_penalty_offset;
+extern unsigned int sched_burst_penalty_scale;
+extern unsigned int sched_burst_smoothness_up;
+extern unsigned int sched_burst_smoothness_down;
+#endif
+
 #endif /* _LINUX_SCHED_SYSCTL_H */
