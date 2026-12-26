@@ -41,7 +41,36 @@ extern bool __list_add_valid(struct list_head *new,
 			      struct list_head *prev,
 			      struct list_head *next);
 extern bool __list_del_entry_valid(struct list_head *entry);
+
+/*
+ * Do the checks inline and only call the exported functions, which repeat
+ * them and report, once something is wrong. The names of the exported
+ * functions have to stay for modules built against the original header.
+ */
+static __always_inline bool list_add_ok(struct list_head *new,
+					struct list_head *prev,
+					struct list_head *next)
+{
+	if (likely(prev && next && next->prev == prev && prev->next == next &&
+		   new != prev && new != next))
+		return true;
+
+	return __list_add_valid(new, prev, next);
+}
+
+static __always_inline bool list_del_ok(struct list_head *entry)
+{
+	struct list_head *prev = entry->prev, *next = entry->next;
+
+	if (likely(prev && next && prev != LIST_POISON2 && next != LIST_POISON1 &&
+		   prev->next == entry && next->prev == entry))
+		return true;
+
+	return __list_del_entry_valid(entry);
+}
 #else
+#define list_add_ok(new, prev, next)	true
+#define list_del_ok(entry)		true
 static inline bool __list_add_valid(struct list_head *new,
 				struct list_head *prev,
 				struct list_head *next)
@@ -67,7 +96,7 @@ static __always_inline void __list_add(struct list_head *new,
 				       struct list_head *prev,
 				       struct list_head *next)
 {
-	if (!__list_add_valid(new, prev, next))
+	if (!list_add_ok(new, prev, next))
 		return;
 
 	next->prev = new;
@@ -136,7 +165,7 @@ static __always_inline void __list_del_clearprev(struct list_head *entry)
 
 static __always_inline void __list_del_entry(struct list_head *entry)
 {
-	if (!__list_del_entry_valid(entry))
+	if (!list_del_ok(entry))
 		return;
 
 	__list_del(entry->prev, entry->next);
