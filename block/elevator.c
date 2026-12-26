@@ -628,6 +628,13 @@ static struct elevator_type *elevator_get_default(struct request_queue *q)
 	if (q->nr_hw_queues != 1)
 		return NULL;
 
+	if (IS_ENABLED(CONFIG_MQ_IOSCHED_DEFAULT_ADIOS)) {
+		struct elevator_type *e = elevator_get(q, "adios", false);
+
+		if (e)
+			return e;
+	}
+
 	return elevator_get(q, "mq-deadline", false);
 }
 
