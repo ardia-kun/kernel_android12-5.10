@@ -5134,7 +5134,7 @@ static int hybridswap_do_batch_out(struct mem_cgroup *mcg,
 	}
 
 	if (atomic64_read(&MEMCGRP_ITEM(mcg, hybridswap_stored_size)) &&
-			hybridswap_loglevel() >= HS_LOG_INFO)
+			hybridswap_loglevel() >= HS_LOG_DEBUG)
 		hybridswap_check_extent((MEMCGRP_ITEM(mcg, zram)->hs_swap));
 
 	atomic64_inc(&MEMCGRP_ITEM(mcg, hybridswap_incnt));

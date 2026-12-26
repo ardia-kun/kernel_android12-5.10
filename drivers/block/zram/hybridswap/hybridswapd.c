@@ -1544,7 +1544,7 @@ static unsigned long swapd_shrink_anon(pg_data_t *pgdat,
 					memcg_to_reclaim, GFP_KERNEL, true);
 			reclaim_memcg_cnt++;
 			hybs->can_reclaimed -= memcg_nr_reclaimed;
-			log_info("memcg %s reclaim %lu want %lu\n", hybs->name,
+			log_dbg("memcg %s reclaim %lu want %lu\n", hybs->name,
 					memcg_nr_reclaimed, memcg_to_reclaim);
 			nr_reclaimed += memcg_nr_reclaimed;
 			if (nr_reclaimed >= nr_to_reclaim) {

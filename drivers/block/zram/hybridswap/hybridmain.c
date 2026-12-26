@@ -50,7 +50,7 @@ enum scan_balance {
 	SCAN_FILE,
 };
 
-static int log_level = HYB_MAX;
+static int log_level = HS_LOG_WARN;
 static struct kmem_cache *hybridswap_cache;
 static struct list_head score_head;
 static DEFINE_SPINLOCK(score_list_lock);
