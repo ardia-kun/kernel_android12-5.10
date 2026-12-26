@@ -1142,6 +1142,11 @@ static inline u32 sched_rng(void)
 #define cpu_curr(cpu)		(cpu_rq(cpu)->curr)
 #define raw_rq()		raw_cpu_ptr(&runqueues)
 
+#ifdef CONFIG_SMP
+extern void update_rq_avg_idle(struct rq *rq);
+#else
+static inline void update_rq_avg_idle(struct rq *rq) { }
+#endif
 extern void update_rq_clock(struct rq *rq);
 
 static inline u64 __rq_clock_broken(struct rq *rq)
