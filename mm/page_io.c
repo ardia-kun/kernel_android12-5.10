@@ -221,7 +221,14 @@ static bool swap_sched_async_compress(struct page *page)
 		spin_unlock(&kcompress_fifo_lock);
 
 		if (queued) {
-			wake_up_interruptible(&kcompress_data[node_id].kcompressd_wait);
+			/*
+			 * kswapd queues pages much faster than they are
+			 * compressed, so kcompressd is usually awake. The
+			 * barrier in wq_has_sleeper() pairs with the one in
+			 * set_current_state() of wait_event_interruptible().
+			 */
+			if (wq_has_sleeper(&kcompress_data[node_id].kcompressd_wait))
+				wake_up_interruptible(&kcompress_data[node_id].kcompressd_wait);
 			return true;
 		}
 	}
@@ -275,7 +282,8 @@ int kcompressd(void *p)
 {
 	pg_data_t *pgdat = (pg_data_t *)p;
 	int node_id = pgdat->node_id;
-	struct page *page;
+	struct page *pages[SWAP_CLUSTER_MAX];
+	unsigned int i, nr;
 	struct writeback_control wbc = {
 		.sync_mode = WB_SYNC_NONE,
 		.nr_to_write = SWAP_CLUSTER_MAX,
@@ -303,10 +311,11 @@ int kcompressd(void *p)
 				!kfifo_is_empty(&kcompress_data[node_id].kcompress_fifo) ||
 				kthread_should_stop());
 
-		while (!kfifo_is_empty(&kcompress_data[node_id].kcompress_fifo)) {
-			if (kfifo_out(&kcompress_data[node_id].kcompress_fifo, &page, sizeof(page))) {
-				__swap_writepage(page, &wbc, end_swap_bio_write);
-			}
+		while ((nr = kfifo_out(&kcompress_data[node_id].kcompress_fifo,
+				       pages, sizeof(pages)) / sizeof(pages[0]))) {
+			for (i = 0; i < nr; i++)
+				__swap_writepage(pages[i], &wbc, end_swap_bio_write);
+			cond_resched();
 		}
 	}
 	current->flags &= ~(PF_MEMALLOC | PF_KSWAPD);
