@@ -345,6 +345,49 @@ void __dma_fence_might_wait(void)
 #endif
 
 
+static int __dma_fence_signal_timestamp(struct dma_fence *fence,
+					ktime_t timestamp, void *caller)
+{
+	struct dma_fence_cb *cur, *tmp;
+	struct list_head cb_list;
+
+	lockdep_assert_held(fence->lock);
+
+	if (unlikely(test_and_set_bit(DMA_FENCE_FLAG_SIGNALED_BIT,
+				      &fence->flags)))
+		return -EINVAL;
+
+	/*
+	 * Some prebuilt display modules pass zero here when they do not know
+	 * the time. Userspace then sees a signaled fence without a time and
+	 * cannot predict the next vsync, so use the current time instead.
+	 */
+	if (unlikely(!timestamp)) {
+		static atomic_t logged = ATOMIC_INIT(0);
+
+		/* A few times, the first one need not be the display driver */
+		if (atomic_add_unless(&logged, 1, 8))
+			pr_info("%s: %s %s signaled without a timestamp by %ps\n",
+				__func__, fence->ops->get_driver_name(fence),
+				fence->ops->get_timeline_name(fence), caller);
+		timestamp = ktime_get();
+	}
+
+	/* Stash the cb_list before replacing it with the timestamp */
+	list_replace(&fence->cb_list, &cb_list);
+
+	fence->timestamp = timestamp;
+	set_bit(DMA_FENCE_FLAG_TIMESTAMP_BIT, &fence->flags);
+	trace_dma_fence_signaled(fence);
+
+	list_for_each_entry_safe(cur, tmp, &cb_list, node) {
+		INIT_LIST_HEAD(&cur->node);
+		cur->func(fence, cur);
+	}
+
+	return 0;
+}
+
 /**
  * dma_fence_signal_timestamp_locked - signal completion of a fence
  * @fence: the fence to signal
@@ -366,28 +409,8 @@ void __dma_fence_might_wait(void)
 int dma_fence_signal_timestamp_locked(struct dma_fence *fence,
 				      ktime_t timestamp)
 {
-	struct dma_fence_cb *cur, *tmp;
-	struct list_head cb_list;
-
-	lockdep_assert_held(fence->lock);
-
-	if (unlikely(test_and_set_bit(DMA_FENCE_FLAG_SIGNALED_BIT,
-				      &fence->flags)))
-		return -EINVAL;
-
-	/* Stash the cb_list before replacing it with the timestamp */
-	list_replace(&fence->cb_list, &cb_list);
-
-	fence->timestamp = timestamp;
-	set_bit(DMA_FENCE_FLAG_TIMESTAMP_BIT, &fence->flags);
-	trace_dma_fence_signaled(fence);
-
-	list_for_each_entry_safe(cur, tmp, &cb_list, node) {
-		INIT_LIST_HEAD(&cur->node);
-		cur->func(fence, cur);
-	}
-
-	return 0;
+	return __dma_fence_signal_timestamp(fence, timestamp,
+					    __builtin_return_address(0));
 }
 EXPORT_SYMBOL(dma_fence_signal_timestamp_locked);
 
@@ -415,7 +438,8 @@ int dma_fence_signal_timestamp(struct dma_fence *fence, ktime_t timestamp)
 		return -EINVAL;
 
 	spin_lock_irqsave(fence->lock, flags);
-	ret = dma_fence_signal_timestamp_locked(fence, timestamp);
+	ret = __dma_fence_signal_timestamp(fence, timestamp,
+					   __builtin_return_address(0));
 	spin_unlock_irqrestore(fence->lock, flags);
 
 	return ret;
