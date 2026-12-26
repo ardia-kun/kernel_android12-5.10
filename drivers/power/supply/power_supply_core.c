@@ -22,6 +22,7 @@
 #include <linux/property.h>
 #include <linux/thermal.h>
 #include "power_supply.h"
+#include "charge_cutoff.h"
 
 /* exported for the APM Power driver, APM emulation */
 struct class *power_supply_class;
@@ -980,6 +981,7 @@ int power_supply_set_property(struct power_supply *psy,
 			    const union power_supply_propval *val)
 {
 	union power_supply_propval adjusted_val;
+	int ret;
 
 	if (atomic_read(&psy->use_cnt) <= 0 || !psy->desc->set_property)
 		return -ENODEV;
@@ -1009,6 +1011,9 @@ int power_supply_set_property(struct power_supply *psy,
 			}
 		}
 	}
+
+	if (charge_cutoff_set_property(psy, psp, val, &ret))
+		return ret;
 
 	return psy->desc->set_property(psy, psp, val);
 }

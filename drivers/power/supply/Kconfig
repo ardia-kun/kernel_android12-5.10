@@ -29,6 +29,20 @@ config POWER_SUPPLY_HWMON
 	  have hwmon sysfs interface too.
 
 
+config CHARGE_CUTOFF
+	bool "Stop charging when the battery is full"
+	default y
+	help
+	  Stop charging at a certain battery level, 100% by default, and start
+	  again once the battery has dropped to 95%. Works on top of charger
+	  drivers that accept a limit for the charge current. See
+	  /sys/module/charge_cutoff/parameters.
+
+config CHARGE_CUTOFF_CHARGER
+	string "Name of the power supply that limits the charge current"
+	depends on CHARGE_CUTOFF
+	default "mtk-master-charger"
+
 config PDA_POWER
 	tristate "Generic PDA/phone power driver"
 	depends on !S390
