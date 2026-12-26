@@ -3356,24 +3356,12 @@ static bool positive_ctrl_err(struct ctrl_pos *sp, struct ctrl_pos *pv)
  ******************************************************************************/
 
 /* promote pages accessed through page tables */
-static int page_update_gen(struct page *page, int gen, int *type,
-			   const vm_flags_t vm_flags)
+static int page_update_gen(struct page *page, int gen, int *type)
 {
 	unsigned long new_flags, old_flags;
 
 	VM_WARN_ON_ONCE(gen >= MAX_NR_GENS);
 	VM_WARN_ON_ONCE(!rcu_read_lock_held());
-
-	/*
-	 * See the comment on LRU_REFS_FLAGS, and activate file-backed
-	 * executable pagess after first usage to avoid typical IO
-	 * thrashing from reclaiming.
-	 */
-	if (!PageReferenced(page) && !PageWorkingset(page) &&
-	    !is_exec_file_page(page, vm_flags)) {
-		set_mask_bits(&page->flags, LRU_REFS_MASK, BIT(PG_referenced));
-		return -1;
-	}
 
 	do {
 		old_flags = READ_ONCE(page->flags);
@@ -3662,7 +3650,7 @@ restart:
 		      !PageSwapCache(page)))
 			set_page_dirty(page);
 
-		old_gen = page_update_gen(page, new_gen, &type, args->vma->vm_flags);
+		old_gen = page_update_gen(page, new_gen, &type);
 		if (old_gen >= 0 && old_gen != new_gen)
 			update_batch_size(walk, page, old_gen, new_gen, type);
 	}
@@ -3743,7 +3731,7 @@ static void walk_pmd_range_locked(pud_t *pud, unsigned long next, struct vm_area
 		      !PageSwapCache(page)))
 			set_page_dirty(page);
 
-		old_gen = page_update_gen(page, new_gen, &type, vma->vm_flags);
+		old_gen = page_update_gen(page, new_gen, &type);
 		if (old_gen >= 0 && old_gen != new_gen)
 			update_batch_size(walk, page, old_gen, new_gen, type);
 next:
@@ -4439,7 +4427,7 @@ void lru_gen_look_around(struct page_vma_mapped_walk *pvmw)
 		if (page_memcg_rcu(page) != memcg)
 			continue;
 
-		old_gen = page_update_gen(page, new_gen, &type, pvmw->vma->vm_flags);
+		old_gen = page_update_gen(page, new_gen, &type);
 		if (old_gen < 0 || old_gen == new_gen)
 			continue;
 
