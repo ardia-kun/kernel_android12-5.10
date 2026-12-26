@@ -1496,7 +1496,8 @@ has_useable_cnp(const struct arm64_cpu_capabilities *entry, int scope)
  */
 bool kaslr_requires_kpti(void)
 {
-	if (!IS_ENABLED(CONFIG_RANDOMIZE_BASE))
+	if (!IS_ENABLED(CONFIG_RANDOMIZE_BASE) ||
+	    !IS_ENABLED(CONFIG_UNMAP_KERNEL_AT_EL0_FOR_KASLR))
 		return false;
 
 	/*

@@ -1421,6 +1421,22 @@ config UNMAP_KERNEL_AT_EL0
 
 	  If unsure, say Y.
 
+config UNMAP_KERNEL_AT_EL0_FOR_KASLR
+	bool "Unmap kernel when running in userspace on behalf of KASLR"
+	depends on UNMAP_KERNEL_AT_EL0 && RANDOMIZE_BASE
+	help
+	  CPUs that are not affected by Meltdown do not need the kernel to be
+	  unmapped at EL0. It is done there nevertheless when KASLR is enabled
+	  and the CPU lacks E0PD, because user space may otherwise find out
+	  where the kernel is by measuring the timing of faults. The price is
+	  a detour through a trampoline and a switch of the page tables on
+	  every entry to and return from the kernel.
+
+	  Without this option the kernel is still unmapped on CPUs that are
+	  affected by Meltdown, and kpti=on on the command line still works.
+
+	  If unsure, say Y.
+
 config MITIGATE_SPECTRE_BRANCH_HISTORY
 	bool "Mitigate Spectre style attacks against branch history" if EXPERT
 	default y
