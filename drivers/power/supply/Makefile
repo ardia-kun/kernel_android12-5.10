@@ -99,3 +99,4 @@ obj-$(CONFIG_CHARGER_BD99954)	+= bd99954-charger.o
 obj-$(CONFIG_CHARGER_WILCO)	+= wilco-charger.o
 obj-$(CONFIG_RN5T618_POWER)	+= rn5t618_power.o
 obj-$(CONFIG_CHARGE_CUTOFF)	+= charge_cutoff.o
+obj-$(CONFIG_MTK_PPS_RELEASE)	+= mtk_pps_release.o

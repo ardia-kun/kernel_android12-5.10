@@ -43,6 +43,16 @@ config CHARGE_CUTOFF_CHARGER
 	depends on CHARGE_CUTOFF
 	default "mtk-master-charger"
 
+config MTK_PPS_RELEASE
+	bool "Leave PPS when no MediaTek charging algorithm uses it"
+	default y
+	help
+	  MediaTek's PD adapter driver can leave a USB PD charger in PPS mode
+	  although nothing uses it, which keeps the system awake for as long as
+	  the charger is plugged in. Switch such a charger back to a fixed
+	  voltage. Works on top of prebuilt modules and does nothing without
+	  them. See /sys/module/mtk_pps_release/parameters.
+
 config PDA_POWER
 	tristate "Generic PDA/phone power driver"
 	depends on !S390
