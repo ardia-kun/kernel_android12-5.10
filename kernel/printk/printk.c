@@ -765,6 +765,18 @@ static ssize_t devkmsg_write(struct kiocb *iocb, struct iov_iter *from)
 		return len;
 	}
 
+#ifdef CONFIG_ADVAN_X1_QUIRKS
+	/*
+	 * MediaTek's telephony framework looks for this HAL once a second per
+	 * SIM and never stops, but the vendor image of the Advan X1 does not
+	 * have it. Every attempt makes servicemanager write this line.
+	 */
+	if (strstr(line, "Could not find android.hardware.radio.ims.IRadioIms/")) {
+		kfree(buf);
+		return ret;
+	}
+#endif
+
 	devkmsg_emit(facility, level, "%s", line);
 	kfree(buf);
 	return ret;

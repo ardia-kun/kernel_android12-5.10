@@ -234,7 +234,8 @@ config ADVAN_X1_QUIRKS
 	  Reduce the background work caused by three vendor modules whose source
 	  is not available: the uevents of the cw-bat gauge, the endless search
 	  for an sc854x charger, and the debug messages that the fingerprint
-	  driver in the Trustonic TEE writes to the kernel log.
+	  driver in the Trustonic TEE writes to the kernel log. Also keep the
+	  repeated search for a missing IMS HAL out of the log.
 
 	  If unsure, say N.
 
