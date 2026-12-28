@@ -911,7 +911,6 @@ int __init hybridswap_pre_init(void)
 	int ret;
 
 	INIT_LIST_HEAD(&score_head);
-	log_level = HS_LOG_INFO;
 
 	hybridswap_cache = kmem_cache_create("mem_cgroup_hybridswap",
 			sizeof(struct mem_cgroup_hybridswap),
@@ -925,7 +924,7 @@ int __init hybridswap_pre_init(void)
 	ret = cgroup_add_legacy_cftypes(&memory_cgrp_subsys,
 			mem_cgroup_hybridswap_legacy_files);
 	if (ret) {
-		log_info("add mem_cgroup_hybridswap_legacy_files failed\n");
+		log_err("add mem_cgroup_hybridswap_legacy_files failed\n");
 		goto error_out;
 	}
 
@@ -933,7 +932,7 @@ int __init hybridswap_pre_init(void)
 	ret = cgroup_add_legacy_cftypes(&memory_cgrp_subsys,
 			mem_cgroup_swapd_legacy_files);
 	if (ret) {
-		log_info("add mem_cgroup_swapd_legacy_files failed!\n");
+		log_err("add mem_cgroup_swapd_legacy_files failed!\n");
 		goto error_out;
 	}
 #endif
