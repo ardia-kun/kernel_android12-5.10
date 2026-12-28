@@ -4513,9 +4513,70 @@ int dev_printk_emit(int level, const struct device *dev, const char *fmt, ...)
 }
 EXPORT_SYMBOL(dev_printk_emit);
 
+#ifdef CONFIG_ADVAN_X1_QUIRKS
+/*
+ * The fingerprint driver that runs inside the Trustonic TEE was built with its
+ * debug messages enabled, and the prebuilt mcDrvModule forwards every line with
+ * dev_info(). A single touch of the sensor writes hundreds of them, which
+ * pushes everything else out of the log buffer. Drop the verbose and debug
+ * lines, and the version that is repeated for every request. Lines that the TEE
+ * marks as information or error are kept, and so is any other program in there.
+ *
+ * Boot with tee_debug_log=1, or write 1 to
+ * /sys/module/kernel/parameters/tee_debug_log, to see everything.
+ */
+static bool tee_debug_log;
+core_param(tee_debug_log, tee_debug_log, bool, 0644);
+
+static bool dev_printk_is_tee_debug(const char *level, const struct device *dev,
+				    struct va_format *vaf)
+{
+	static const char * const noise[] = {
+		"[GF_TA][V]",
+		"[GF_TA][D]",
+		"[drIpchLoop] GF_DR version",
+	};
+	const char *text;
+	char buf[48];
+	va_list args;
+	int i;
+
+	if (level[1] != KERN_INFO[1] || READ_ONCE(tee_debug_log) ||
+	    strcmp(dev_driver_string(dev), "Trustonic"))
+		return false;
+
+	/* The lines look like "1001(6)|[GF_TA][D][gf_irq] ...". */
+	va_copy(args, *vaf->va);
+	vsnprintf(buf, sizeof(buf), vaf->fmt, args);
+	va_end(args);
+
+	text = strchr(buf, '|');
+	if (!text)
+		return false;
+	text++;
+
+	for (i = 0; i < ARRAY_SIZE(noise); i++) {
+		if (str_has_prefix(text, noise[i]))
+			return true;
+	}
+
+	return false;
+}
+#else
+static inline bool dev_printk_is_tee_debug(const char *level,
+					   const struct device *dev,
+					   struct va_format *vaf)
+{
+	return false;
+}
+#endif
+
 static void __dev_printk(const char *level, const struct device *dev,
 			struct va_format *vaf)
 {
+	if (dev && dev_printk_is_tee_debug(level, dev, vaf))
+		return;
+
 	if (dev)
 		dev_printk_emit(level[1] - '0', dev, "%s %s: %pV",
 				dev_driver_string(dev), dev_name(dev), vaf);

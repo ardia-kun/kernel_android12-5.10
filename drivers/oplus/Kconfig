@@ -231,9 +231,10 @@ config ADVAN_X1_QUIRKS
 	bool "Quirks for prebuilt vendor modules of the Advan X1"
 	depends on POWER_SUPPLY && I2C
 	help
-	  Reduce the background work caused by two vendor modules whose source
-	  is not available: the uevents of the cw-bat gauge and the endless
-	  search for an sc854x charger.
+	  Reduce the background work caused by three vendor modules whose source
+	  is not available: the uevents of the cw-bat gauge, the endless search
+	  for an sc854x charger, and the debug messages that the fingerprint
+	  driver in the Trustonic TEE writes to the kernel log.
 
 	  If unsure, say N.
 
